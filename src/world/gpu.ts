@@ -194,7 +194,7 @@ export class GpuView {
       out = this.standIn(material);
       this.note(this.report.missing, key);
     }
-    if ((out as Any).isMeshStandardNodeMaterial) this.lit.push({ m: out, share: ENV_SHARE[key] ?? 0.6 });
+    if ((out as Any).isMeshStandardNodeMaterial) this.lit.push({ m: out, share: (material.userData.envShare as number | undefined) ?? ENV_SHARE[key] ?? 0.6 });
     this.converted.set(material, out);
     return out;
   }
@@ -224,6 +224,10 @@ export class GpuView {
       vertexColors: source.vertexColors,
       alphaTest: material.alphaTest,
       flatShading: source.flatShading,
+      normalMap: source.normalMap ?? null,
+      normalScale: source.normalScale?.clone() ?? new THREE.Vector2(1, 1),
+      roughnessMap: source.roughnessMap ?? null,
+      metalnessMap: source.metalnessMap ?? null,
     });
     return out;
   }

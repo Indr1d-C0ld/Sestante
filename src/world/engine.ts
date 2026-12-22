@@ -127,6 +127,7 @@ export class Engine {
   posedList: { id: string; x: number; z: number; yaw: number }[] = [];
   private avatar: Figure | null = null;
   private avatarKey = "";
+  private avatarTimer = 0;
   private bodyYaw = 0;
   /** Length of the camera boom in third person: aim and measures start past it, at the explorer's eyes. */
   private boom = 0;
@@ -263,6 +264,7 @@ export class Engine {
     this.aim = new Aim(this.heightAt);
     // The hands live in the eye's own space: the camera has to be in the scene for them to be drawn.
     this.camera.add(this.hands.group);
+    window.setTimeout(() => void this.hands.prepare(), 3000);
     this.scene.add(this.camera, this.aim.group);
 
     // Starts on open ground as near to the centre as the map allows.
@@ -1034,6 +1036,7 @@ export class Engine {
     if (this.avatar) {
       this.avatar.group.visible = outside;
       if (outside) {
+        void this.avatar.wake();
         if (speedNow > 0.2) this.bodyYaw = Math.atan2(-this.vel.x, -this.vel.z);
         else if (Math.abs(((this.bodyYaw - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI) > 1.2) this.bodyYaw = this.yaw;
         this.avatar.group.position.copy(this.pos);
@@ -1178,14 +1181,38 @@ export class Engine {
     if (key === this.avatarKey) return;
     this.avatarKey = key;
     this.hands.dress(alt.shirt, alt.skin);
-    if (this.avatar) {
-      this.scene.remove(this.avatar.group);
-      this.avatar.dispose();
-    }
-    this.avatar = buildFigure(alt, this.csm);
-    this.avatar.group.visible = false;
-    this.scene.add(this.avatar.group);
-    this.setFigures(this.posedList);
+    // Colours and stature change at once. Another build is another body: it is carved when the slider comes to rest.
+    const changed = [this.avatar, ...this.posedFigures].filter((figure) => figure && !figure.fit(alt)).length > 0;
+    clearTimeout(this.avatarTimer);
+    if (!this.avatar) {
+      this.avatar = buildFigure(alt, this.csm);
+      this.avatar.group.visible = false;
+      this.scene.add(this.avatar.group);
+      this.setFigures(this.posedList);
+      // Carved while the player looks around, so that it is ready when the view moves outside.
+      this.avatarTimer = window.setTimeout(() => this.avatar?.wake(), 6000);
+    } else if (changed)
+      this.avatarTimer = window.setTimeout(() => {
+        const old = this.avatar;
+        const next = buildFigure(this.altEgo(), this.csm);
+        next.group.visible = false;
+        this.scene.add(next.group);
+        void next.wake().then(() => {
+          // Meanwhile the slider may have moved again: then the newer body is already on its way.
+          if (this.avatar !== old || !next.fit(this.altEgo())) {
+            this.scene.remove(next.group);
+            next.dispose();
+            return;
+          }
+          this.avatar = next;
+          if (old) {
+            this.scene.remove(old.group);
+            old.dispose();
+          }
+          this.setFigures(this.posedList);
+        });
+      }, 450);
+    else this.setFigures(this.posedList);
   }
 
   /** Copies of the explorer left in the world. The label keeps its size at any distance: from afar the figure is a speck, and that is the point. */
@@ -1197,6 +1224,8 @@ export class Engine {
     const h = this.settings.altEgoHeight;
     for (const row of list) {
       const figure = buildFigure(this.altEgo(), this.csm);
+      void figure.wake();
+      poseFigure(figure, 0, 0);
       figure.group.position.set(row.x, this.heightAt(row.x, row.z), row.z);
       figure.group.rotation.y = row.yaw;
       const canvas = document.createElement("canvas");

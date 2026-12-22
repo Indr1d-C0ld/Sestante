@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { turnTo } from "../core/measure.ts";
-import { buildTool, makePaint, type Model, type Paint, type PoseName } from "./toolModels.ts";
+import { buildTool, GRIPS, handFor, makePaint, type Model, type Paint, type PoseName } from "./toolModels.ts";
 
 /** What the instrument shows, written by the field screen from the same reading as its card. */
 export type Face = {
@@ -33,9 +33,9 @@ const pose = (x: number, y: number, z: number, rx: number, ry: number, rz: numbe
 /** Camera space: x right, y up, −z ahead; metres. `near` is the instrument brought up to be read. */
 const POSES: Record<PoseName, { rest: Pose; near: Pose }> = {
   device: { rest: pose(0.17, -0.118, -0.42, -0.32, -0.3, -0.05), near: pose(0.025, -0.052, -0.265, -0.16, -0.08, 0) },
-  tablet: { rest: pose(0.145, -0.155, -0.46, -0.52, -0.2, -0.03), near: pose(0, -0.03, -0.31, -0.12, 0, 0) },
+  tablet: { rest: pose(0.15, -0.138, -0.46, -0.52, -0.2, -0.03), near: pose(0, -0.03, -0.31, -0.12, 0, 0) },
   dial: { rest: pose(0.155, -0.112, -0.37, -0.62, -0.22, 0), near: pose(0, -0.045, -0.235, -0.3, 0, 0) },
-  watch: { rest: pose(0.05, -0.13, -0.38, -0.36, 0.06, 0.1), near: pose(0, -0.01, -0.265, -0.06, 0, 0) },
+  watch: { rest: pose(-0.02, -0.112, -0.36, -0.34, 0.2, 0.32), near: pose(0, -0.012, -0.245, -0.06, 0.16, 0.2) },
   torch: { rest: pose(0.18, -0.135, -0.4, 0.05, 0.08, 0), near: pose(0.12, -0.11, -0.4, 0, 0.04, 0) },
   staff: { rest: pose(0.2, -0.16, -0.42, 0.95, 0.12, 0.05), near: pose(0.06, -0.12, -0.42, 0.9, 0.5, 0) },
   optic: { rest: pose(0, -0.028, -0.21, 0, 0, 0), near: pose(0, -0.028, -0.21, 0, 0, 0) },
@@ -93,6 +93,7 @@ export class Hands {
   private faceKey = "";
   private dialKey = "";
   private seconds = 0;
+  private gone = false;
 
   constructor(shirt: string, skin: string) {
     this.paint = makePaint(shirt, skin);
@@ -108,6 +109,14 @@ export class Hands {
       const tint = o.userData.tint as "sleeve" | "skin" | undefined;
       if (tint) ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).color.set(tint === "sleeve" ? shirt : skin);
     });
+  }
+
+  /** Carves ahead, one at a time, the hands every instrument asks for. */
+  async prepare() {
+    for (const grip of GRIPS) {
+      if (this.gone) return;
+      await handFor(grip).catch(() => null);
+    }
   }
 
   equip(id: string) {
@@ -129,11 +138,6 @@ export class Hands {
       this.models.set(id, built);
       if (built) {
         built.group.visible = false;
-        built.group.traverse((o) => {
-          const m = (o as THREE.Mesh).material;
-          if (m === this.paint.sleeve) o.userData.tint = "sleeve";
-          else if (m === this.paint.skin) o.userData.tint = "skin";
-        });
         this.group.add(built.group);
       }
     }
@@ -177,6 +181,8 @@ export class Hands {
     }
     this.current ??= this.model(this.currentId);
     const model = this.current;
+    // The first time a grip is seen its hand takes a second to carve: the instrument waits for it below the view.
+    if (model && !model.hold.ready) this.raised = 0;
     const lifted = this.raised > 0 && model !== null && !f.hidden && this.enabled;
     // Past the draw, the optic is at the eye and its own view takes over.
     this.group.visible = lifted && !(f.scoped && model.pose === "optic" && this.raised > 0.92);
@@ -251,10 +257,8 @@ export class Hands {
       }
     }
     g.rotation.set(rx, ry, rz, "YXZ");
-    if (model.thumb) {
-      model.thumb.rotation.z = -0.24 * (1 - (u < 1 ? bell : 0));
-      model.thumb.position.z = u < 1 ? -bell * 0.0018 : 0;
-    }
+    // The thumb leaves the key and comes down on it.
+    if (model.use === "press") model.hold.lift(u >= 1 ? 0 : u < 0.5 ? smooth(u / 0.5) : 1 - smooth(Math.min(1, (u - 0.5) / 0.25)));
 
     // Under a magnifier the world grows, the hands do not.
     const k = Math.tan((f.fov * Math.PI) / 360) / Math.tan((68 * Math.PI) / 360);
@@ -286,6 +290,7 @@ export class Hands {
   }
 
   dispose() {
+    this.gone = true;
     const seen = new Set<THREE.Material>(Object.values(this.paint));
     this.group.traverse((o) => {
       const mesh = o as THREE.Mesh;

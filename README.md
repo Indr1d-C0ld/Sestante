@@ -4,7 +4,7 @@
 ![Node 24 o più recente](https://img.shields.io/badge/node-24-339933?logo=node.js&logoColor=white)
 ![three.js](https://img.shields.io/badge/three.js-r188-black?logo=three.js)
 ![WebGL2](https://img.shields.io/badge/WebGL-2-990000?logo=webgl&logoColor=white)
-![Test](https://img.shields.io/badge/test-145-success)
+![Test](https://img.shields.io/badge/test-154-success)
 
 Scegli un riquadro di Terra. Sestante ne legge la ripresa satellitare, la ricostruisce in 3D e ti ci fa camminare dentro in prima persona, con la borsa di strumenti di un ricercatore sul campo e un registro che si scrive da solo.
 
@@ -38,7 +38,7 @@ Non è un visore di mappe: è un banco di lavoro. Ogni altezza dichiara da dove 
 | ![Strumenti in mano](docs/screenshots/strumenti.jpg) **Strumenti in mano.** Lione: la bussola avvicinata agli occhi con Z. Il quadrante è quello antiorario del geologo, e la punta rossa legge l'azimut magnetico. | ![Misure nel mondo](docs/screenshots/misure.jpg) **Misure nel mondo.** Il telemetro: il punto fissato, il lato fino al mirino, la quota dell'edificio col colore della sua fonte. |
 | ![Tetti](docs/screenshots/tetti.jpg) **Dal drone.** Lione: tetti col colore della ripresa, finestre in rilievo, tegole vicino all'occhio. | ![Notte](docs/screenshots/notte.jpg) **Di notte.** Parigi: lampioni, finestre accese, stelle e luna alla loro posizione. |
 | ![Atlante](docs/screenshots/atlante.jpg) **Atlante.** Un luogo, un punto in qualunque formato o un link di mappa diventano il riquadro. | ![Studio](docs/screenshots/studio.jpg) **Studio.** La lastra con i metadati veri dello scatto e tutte le riprese distinte di quel punto. |
-| ![Alter-ego](docs/screenshots/alterego.jpg) **Alter-ego.** Il tuo corpo in misure reali, come metro per la scala di ciò che hai davanti. | ![Volumetro](docs/screenshots/volumetro.jpg) **Volumetro.** La piramide di Cheope: 2,42 milioni di m³ con il loro intervallo, contro 2,45 geometrici. |
+| ![Alter-ego](docs/screenshots/alterego.jpg) **Alter-ego.** Lione: due copie del tuo corpo in misure reali, come metro per la scala di ciò che hai davanti. | ![Volumetro](docs/screenshots/volumetro.jpg) **Volumetro.** La piramide di Cheope: 2,42 milioni di m³ con il loro intervallo, contro 2,45 geometrici. |
 | ![LiDAR](docs/screenshots/lidar.jpg) **LiDAR nazionale.** Stonehenge nel rilievo locale: il fossato e i tumuli che sulla foto si vedono appena. | ![Vie antiche](docs/screenshots/vie.jpg) **Vie antiche.** Il Gran San Bernardo: due vie di minor fatica e il corridoio delle alternative. |
 | ![Indagine](docs/screenshots/indagine.jpg) **Indagine.** "Cosa c'è di strano qui?": luoghi da visitare da indizi indipendenti, con le fonti saltate. | ![Fascicolo](docs/screenshots/fascicolo.jpg) **Fascicolo.** Prove a favore, contro e neutre di un'ipotesi, con rapporto esportabile. |
 | ![Viaggio nel tempo](docs/screenshots/viaggio.jpg) **Viaggio nel tempo.** Un cursore fra gli scatti dal 2011 al 2025, con la camera in orbita, esportabile in video. | ![Laser](docs/screenshots/laser.jpg) **Laser GEDI.** Quanto sbaglia ogni fonte di altezza, misurato da un laser sulla Stazione Spaziale. |
@@ -71,7 +71,7 @@ Poi apri http://localhost:4173. Senza chiavi funziona già tutto ciò che usa fo
 | --- | --- |
 | `npm start` | Server di produzione sulla porta 4173, con la build in `dist/` |
 | `npm run dev` | Sviluppo con Vite e ricarica a caldo (usa anche la porta successiva) |
-| `npm test` | I 145 test, su scene sintetiche di cui si conosce la verità |
+| `npm test` | I 154 test, su scene sintetiche di cui si conosce la verità |
 | `npm run typecheck` | Controllo dei tipi |
 
 Variabili d'ambiente: `PORT` per la porta, `SESTANTE_DATA` per la cartella dei dati (predefinita `data/` nel progetto). Il server ascolta solo su `127.0.0.1`.
@@ -322,9 +322,18 @@ Le legge solo il server: non arrivano mai al browser, non finiscono nei salvatag
 
 ## La ricerca sul campo
 
-**Strumenti in mano.** Ogni strumento è un modello tenuto da una mano guantata, col suo quadrante o il suo display: bussola, altimetro, barometro, orologio e astrolabio hanno lancette vere, gli altri uno schermo con gli stessi numeri della scheda. **Z** lo porta agli occhi per leggerlo, e la scheda allora si toglie di mezzo; binocolo, monocolo, sestante e fotocamera restano all'occhio. Lo strumento segue lo sguardo con un po' di ritardo, oscilla col passo e di notte si legge da solo.
+**Strumenti in mano.** Ogni strumento è un modello tenuto da una mano vera nelle misure e nella presa, con guanti senza dita, unghie, tendini e il polsino della camicia; ha il suo quadrante o il suo display: bussola, altimetro, barometro, orologio e astrolabio hanno lancette vere, gli altri uno schermo con gli stessi numeri della scheda. **Z** lo porta agli occhi per leggerlo, e la scheda allora si toglie di mezzo; binocolo, monocolo, sestante e fotocamera restano all'occhio. Lo strumento segue lo sguardo con un po' di ritardo, oscilla col passo e di notte si legge da solo.
 
-**Misure nel mondo.** Il punto mirato si vede appoggiato alla superficie. Dell'edificio in vista compaiono il contorno a terra e la quota, nel colore della fonte della sua altezza: blu se mappata o misurata, arancio se letta dalla ripresa, verde se presunta. Telemetro, rotella, stazione e sezione lasciano i punti fissati con la lunghezza di ogni lato e tratteggiano quello fino al mirino; **Canc** toglie l'ultimo. Con l'alter-ego la quota porta una tacca ogni tua altezza. Fotografie e pose lunghe escono senza mano e senza misure. In **Regola** si spengono sia lo strumento in mano sia le misure.
+**Come sono fatti il corpo e gli oggetti.** Nessun modello è scaricato: tutto nasce dal codice.
+
+![Otto strumenti tenuti in mano, ripresi nel gioco](docs/screenshots/mani.jpg)
+
+- **Corpo, mani e abiti sono scolpiti.** Ossa, polpastrelli, stoffa e cuoio sono descritti come volumi continui che si fondono fra loro (campi di distanza), poi coperti da una pelle di triangoli con pieghe, cuciture e ombre delle fessure già dipinte. Uno scheletro di undici ossa piega camicia e pantaloni quando cammini, corri, salti o ti accovacci.
+- **Ogni presa ha la sua mano.** Sono ventiquattro: attorno a un apparecchio, sul bordo di un tablet, chiusa su un'asta, sopra la canna di un binocolo, sull'impugnatura del sestante. Sui quadranti il pollice corre lungo la ghiera, per non coprire la cifra da leggere; sugli apparecchi si stacca dal tasto e lo preme.
+- **Gli strumenti sono torniti e fresati.** Casse smussate, ghiere zigrinate, viti, guarnizioni, lenti trattate, cordini, cinturino cucito. Le grane di pelle, cuoio, stoffa, gomma, legno e metallo spazzolato sono calcolate, con un passo in metri.
+- **Il calcolo sta fuori dal gioco.** Una mano richiede uno o due secondi di processore e un corpo sei o sette, divisi fra più thread mentre ti guardi attorno. La prima volta che prendi uno strumento può comparire con un istante di ritardo. Cambiare spalle o corporatura scolpisce un corpo nuovo quando lasci il cursore; colori e statura cambiano subito.
+
+**Misure nel mondo.** Il punto mirato si vede appoggiato alla superficie. Dell'edificio in vista compaiono il contorno a terra e la quota, nel colore della fonte della sua altezza: blu se mappata o misurata, arancio se letta dalla ripresa, verde se presunta. Telemetro, rotella, stazione e sezione lasciano i punti fissati con la lunghezza di ogni lato e tratteggiano quello fino al mirino; **Canc** toglie l'ultimo. Con l'alter-ego la quota porta una tacca ogni tua altezza. Fotografie e pose lunghe escono senza mano, mirino e quote; i punti che hai fissato restano, perché fanno parte del rilievo. In **Regola** si spengono sia lo strumento in mano sia le misure.
 
 **Il telemetro fra due punti.** Dopo la prima misura dà anche distanza, dislivello e pendenza dal punto fissato a quello mirato. Rifacendolo è venuto fuori un errore: il dislivello partiva da un occhio sempre a 1,68 m. Era sbagliato con un'altra statura, da accovacciati (circa 0,7 m) e dal drone (1,68 m). Ora parte dall'altezza vera dell'occhio. Le misure registrate da quelle posizioni prima della correzione vanno rifatte.
 
@@ -456,7 +465,7 @@ In Italia il portale nazionale permette di scaricare solo il modello a 20 m: l'1
 
 **Dove è questa foto.** Carichi una foto con il profilo del paesaggio: la linea del cielo si legge da sola, si corregge a mano e si confronta da ogni punto dell'area con il rilievo, per obiettivi diversi. Le ombre di un oggetto verticale danno il Sole, e da lì l'ora o le date possibili. È una pista: su foto reali di Zermatt il punto migliore è caduto da 0,5 a 2,7 km dal vero, con esito sempre "ambiguo".
 
-**L'alter-ego.** Un corpo con altezza, spalle e corporatura vere, che fissa occhi e falcata. Lo guardi da fuori con X, e lo strumento Alter-ego confronta tutto con te e ne lascia copie accanto agli oggetti.
+**L'alter-ego.** Un corpo con altezza, spalle e corporatura vere, che fissa occhi e falcata. L'altezza dichiarata va dalla suola degli scarponi alla sommità del cranio: il cappello ne sporge di quattro centimetri. Volto, abiti e zaino sono inventati e servono solo a dare la scala. Lo guardi da fuori con X, e lo strumento Alter-ego confronta tutto con te e ne lascia copie accanto agli oggetti.
 
 **L'archivio.** Dalla pagina iniziale ritrovi ogni indagine con miniatura, ricerca nel testo, stato e cestino, e la esporti come pacchetto con le foto dentro. Una ripresa si salva dallo Studio senza scendere. Il tasto K salva uno studio: posizione, sguardo, ora, meteo, scatto e strato. Tutti tornano con un clic.
 
@@ -712,7 +721,7 @@ src/core/     geodesia, sole e luna, archeoastronomia, rilievo, API, tipi
 src/vision/   fotolettura della lastra, lettura multi-data, banco delle ombre (codice puro) e filtri
 src/atlas/    Atlante, Studio, ripresa manuale
 src/field/    caricamento del campo, strumenti, laboratorio, indagine, fascicolo, vie, viaggio nel tempo, foto
-src/world/    motore: terreno, edifici, vegetazione, cielo, nuvole, post-processing, collisioni, audio, strumenti in mano, misure nel mondo
+src/world/    motore: terreno, edifici, vegetazione, cielo, nuvole, post-processing, collisioni, audio, strumenti in mano, misure nel mondo, corpo e mani scolpiti
 tests/        scene sintetiche di cui si conosce la verità, formule meteo e geodetiche, misure e strumenti
 tools/        conversione una tantum della rete FLAIR in ONNX
 deploy/       unità systemd

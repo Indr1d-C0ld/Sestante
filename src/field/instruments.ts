@@ -61,7 +61,8 @@ export type ToolDef = {
   note?: (ctx: Ctx) => Note | null;
 };
 
-const fmt = (value: number, digits = 1) => value.toFixed(digits);
+/** A few millimetres below zero are zero, not "-0". */
+const fmt = (value: number, digits = 1) => value.toFixed(digits).replace(/^-(?=0(?:\.0+)?$)/, "");
 const deg = (rad: number) => (rad * 180) / Math.PI;
 
 const model = geomagnetism.model(new Date());
