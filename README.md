@@ -4,7 +4,7 @@
 ![Node 24 o più recente](https://img.shields.io/badge/node-24-339933?logo=node.js&logoColor=white)
 ![three.js](https://img.shields.io/badge/three.js-r188-black?logo=three.js)
 ![WebGL2](https://img.shields.io/badge/WebGL-2-990000?logo=webgl&logoColor=white)
-![Test](https://img.shields.io/badge/test-133-success)
+![Test](https://img.shields.io/badge/test-145-success)
 
 Scegli un riquadro di Terra. Sestante ne legge la ripresa satellitare, la ricostruisce in 3D e ti ci fa camminare dentro in prima persona, con la borsa di strumenti di un ricercatore sul campo e un registro che si scrive da solo.
 
@@ -35,6 +35,7 @@ Non è un visore di mappe: è un banco di lavoro. Ogni altezza dichiara da dove 
 | | |
 | --- | --- |
 | ![Il campo](docs/screenshots/campo.jpg) **Il campo.** Il quadrante: bussola col sole e la luna, mappa che gira con lo sguardo, scheda dell'oggetto inquadrato con la fonte della sua altezza. | ![In strada](docs/screenshots/strada.jpg) **In strada.** Parigi verso sera: corsie e strisce sulla carreggiata, alberi, foschia verso il sole. |
+| ![Strumenti in mano](docs/screenshots/strumenti.jpg) **Strumenti in mano.** Lione: la bussola avvicinata agli occhi con Z. Il quadrante è quello antiorario del geologo, e la punta rossa legge l'azimut magnetico. | ![Misure nel mondo](docs/screenshots/misure.jpg) **Misure nel mondo.** Il telemetro: il punto fissato, il lato fino al mirino, la quota dell'edificio col colore della sua fonte. |
 | ![Tetti](docs/screenshots/tetti.jpg) **Dal drone.** Lione: tetti col colore della ripresa, finestre in rilievo, tegole vicino all'occhio. | ![Notte](docs/screenshots/notte.jpg) **Di notte.** Parigi: lampioni, finestre accese, stelle e luna alla loro posizione. |
 | ![Atlante](docs/screenshots/atlante.jpg) **Atlante.** Un luogo, un punto in qualunque formato o un link di mappa diventano il riquadro. | ![Studio](docs/screenshots/studio.jpg) **Studio.** La lastra con i metadati veri dello scatto e tutte le riprese distinte di quel punto. |
 | ![Alter-ego](docs/screenshots/alterego.jpg) **Alter-ego.** Il tuo corpo in misure reali, come metro per la scala di ciò che hai davanti. | ![Volumetro](docs/screenshots/volumetro.jpg) **Volumetro.** La piramide di Cheope: 2,42 milioni di m³ con il loro intervallo, contro 2,45 geometrici. |
@@ -52,7 +53,7 @@ Immagini di sfondo nelle schermate: Esri, Maxar, Earthstar Geographics e la comu
 - **La rete**, per tessere e dati. Ciò che è già stato visto resta in cache.
 - Circa 500 MB per il progetto con le sue dipendenze, più la cache, che cresce con i luoghi visitati.
 
-Sviluppato e provato su Debian 13 con una RTX 3060 e driver Nouveau, in Chromium con Vulkan. In Firefox è stata provata la camminata, non ogni strumento.
+Sviluppato e provato su Debian 13 con una RTX 3060, in Chromium con Vulkan e in Firefox ESR 153. In Firefox, col motore WebGPU, sono stati provati la camminata, gli strumenti in mano, le misure nel mondo e le fotografie; non ogni pannello.
 
 ## Installazione
 
@@ -70,17 +71,22 @@ Poi apri http://localhost:4173. Senza chiavi funziona già tutto ciò che usa fo
 | --- | --- |
 | `npm start` | Server di produzione sulla porta 4173, con la build in `dist/` |
 | `npm run dev` | Sviluppo con Vite e ricarica a caldo (usa anche la porta successiva) |
-| `npm test` | I 133 test, su scene sintetiche di cui si conosce la verità |
+| `npm test` | I 145 test, su scene sintetiche di cui si conosce la verità |
 | `npm run typecheck` | Controllo dei tipi |
 
 Variabili d'ambiente: `PORT` per la porta, `SESTANTE_DATA` per la cartella dei dati (predefinita `data/` nel progetto). Il server ascolta solo su `127.0.0.1`.
 
 ### Motore WebGPU
 
-Il campo ha due motori. La scelta predefinita è **Automatico**: il motore WebGPU dove il browser offre WebGPU su una scheda grafica vera, il motore WebGL2 altrove. Si cambia in **Regola → Motore grafico → Renderer**, e vale dal prossimo ingresso nel campo; per una sola visita basta aggiungere `&motore=webgpu` o `&motore=webgl2` all'indirizzo. Chi sceglie WebGPU in un browser che non lo offre ottiene lo stesso motore disegnato tramite WebGL2, e la scheda del motore dice quale dei due sta lavorando e perché. La scelta automatica invece, dove WebGPU manca o è solo in software, usa direttamente il motore WebGL2, che è la strada più provata. Chi aveva già salvato le impostazioni prima di questa versione ha salvato anche WebGL2, e lo tiene finché non sceglie altro.
+Il campo ha due motori. La scelta predefinita è **Automatico**: il motore WebGPU dove il browser offre WebGPU su una scheda grafica vera, il motore WebGL2 altrove. Si cambia in **Regola → Motore grafico → Renderer**, e vale dal prossimo ingresso nel campo; per una sola visita basta aggiungere `&motore=webgpu` o `&motore=webgl2` all'indirizzo. Chi sceglie WebGPU in un browser che non lo offre ottiene lo stesso motore disegnato tramite WebGL2, e la scheda del motore dice quale dei due sta lavorando e perché. La scelta automatica invece, dove WebGPU manca, è solo in software o non riesce a mostrare ciò che disegna, usa direttamente il motore WebGL2, che è la strada più provata. Chi aveva già salvato le impostazioni prima di questa versione ha salvato anche WebGL2, e lo tiene finché non sceglie altro.
 
 - **Firefox:** WebGPU è spento per impostazione predefinita. Si accende in `about:config` con `dom.webgpu.enabled` a `true`; così Firefox ESR 153 su Linux disegna il motore sulla scheda grafica (provato su una RTX 3060 col driver NVIDIA).
 - **Chromium:** va avviato con `--enable-unsafe-webgpu --enable-features=Vulkan,WebGPU`.
+
+**Due modi di restare al buio**, trovati provando gli strumenti:
+
+- **La tela vuota.** Chromium 156 su Linux con una scheda NVIDIA a volte disegna giusto in memoria e mostra una tela vuota, senza alcun errore: succede anche con una pagina di prova che colora un quadrato. Prima di aprire il campo, Sestante ora dipinge una piccola tela e la rilegge. Se è vuota passa a WebGL2, e in **Regola** scrive il perché.
+- **La scheda tolta.** Quando la memoria della scheda finisce, il browser toglie il dispositivo alla pagina e il mondo diventa nero. Ora compare un avviso con il pulsante per riaprire il campo. Una spedizione su Lione occupa circa 440 MB di memoria video, e cambiare strumento non la fa crescere.
 
 **Cosa disegna.** Il motore WebGPU è quello su cui si concentra la grafica:
 
@@ -316,6 +322,14 @@ Le legge solo il server: non arrivano mai al browser, non finiscono nei salvatag
 
 ## La ricerca sul campo
 
+**Strumenti in mano.** Ogni strumento è un modello tenuto da una mano guantata, col suo quadrante o il suo display: bussola, altimetro, barometro, orologio e astrolabio hanno lancette vere, gli altri uno schermo con gli stessi numeri della scheda. **Z** lo porta agli occhi per leggerlo, e la scheda allora si toglie di mezzo; binocolo, monocolo, sestante e fotocamera restano all'occhio. Lo strumento segue lo sguardo con un po' di ritardo, oscilla col passo e di notte si legge da solo.
+
+**Misure nel mondo.** Il punto mirato si vede appoggiato alla superficie. Dell'edificio in vista compaiono il contorno a terra e la quota, nel colore della fonte della sua altezza: blu se mappata o misurata, arancio se letta dalla ripresa, verde se presunta. Telemetro, rotella, stazione e sezione lasciano i punti fissati con la lunghezza di ogni lato e tratteggiano quello fino al mirino; **Canc** toglie l'ultimo. Con l'alter-ego la quota porta una tacca ogni tua altezza. Fotografie e pose lunghe escono senza mano e senza misure. In **Regola** si spengono sia lo strumento in mano sia le misure.
+
+**Il telemetro fra due punti.** Dopo la prima misura dà anche distanza, dislivello e pendenza dal punto fissato a quello mirato. Rifacendolo è venuto fuori un errore: il dislivello partiva da un occhio sempre a 1,68 m. Era sbagliato con un'altra statura, da accovacciati (circa 0,7 m) e dal drone (1,68 m). Ora parte dall'altezza vera dell'occhio. Le misure registrate da quelle posizioni prima della correzione vanno rifatte.
+
+**Il corpo.** Visto da fuori (X) piega ginocchia e gomiti, si accovaccia per gradi e assorbe l'atterraggio. Le gambe andavano alla metà della cadenza vera: ora ogni appoggio coincide col rumore del passo e con la lunghezza del passo dichiarata.
+
 **Strati della Terra (G).** Immagini Sentinel-2 per data, in colore vero e negli indici NDVI, NDWI, NBR e BSI, radar Sentinel-1, mosaici Landsat dal 1983 al 2000, luci notturne. Tutto si stende sul suolo e sulla carta. Ci sono anche la fenologia del riquadro, le anomalie della vegetazione per cercare segni nelle colture, i fuochi NASA FIRMS, due stazioni meteo a confronto, l'aria, le previsioni e le carte storiche georiferite con punti di controllo, che riportano l'errore in metri.
 
 **Fonti del luogo (P).** Foto Panoramax e Wikimedia Commons scattate nel riquadro, dalla più vicina, e voci di Wikipedia. Puoi metterti dove fu presa una foto, sovrapporla alla vista o proiettarla sul mondo.
@@ -454,6 +468,8 @@ In Italia il portale nazionale permette di scaricare solo il modello a 20 m: l'1
 | --- | --- |
 | WASD, Maiusc, Spazio, C | Cammina, corri, salta, accovacciati |
 | Clic o F | Usa lo strumento in mano: la lettura va nel registro |
+| Z | Porta lo strumento agli occhi per leggerlo, e lo riabbassa |
+| Canc o Backspace | Toglie l'ultimo punto fissato dallo strumento in mano |
 | Clic destro o Q | Ripone lo strumento e chiude la scheda; col drone in volo lo fa atterrare |
 | Tab | Libera il cursore per i pulsanti senza fermarti: continui a camminare |
 | E | Apre e chiude la scheda dell'oggetto inquadrato. V la annota. Allontanandoti si chiude da sola |
@@ -696,8 +712,8 @@ src/core/     geodesia, sole e luna, archeoastronomia, rilievo, API, tipi
 src/vision/   fotolettura della lastra, lettura multi-data, banco delle ombre (codice puro) e filtri
 src/atlas/    Atlante, Studio, ripresa manuale
 src/field/    caricamento del campo, strumenti, laboratorio, indagine, fascicolo, vie, viaggio nel tempo, foto
-src/world/    motore: terreno, edifici, vegetazione, cielo, nuvole, post-processing, collisioni, audio
-tests/        scene sintetiche di cui si conosce la verità, formule meteo e geodetiche
+src/world/    motore: terreno, edifici, vegetazione, cielo, nuvole, post-processing, collisioni, audio, strumenti in mano, misure nel mondo
+tests/        scene sintetiche di cui si conosce la verità, formule meteo e geodetiche, misure e strumenti
 tools/        conversione una tantum della rete FLAIR in ONNX
 deploy/       unità systemd
 docs/         schermate

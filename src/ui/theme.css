@@ -159,6 +159,10 @@ label.field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; 
 @keyframes toast { 0% { opacity: 0; transform: translateY(-5px); } 6% { opacity: 1; transform: none; } 85% { opacity: 1; } 100% { opacity: 0; } }
 
 .instrument { position: absolute; right: 14px; bottom: 124px; width: 292px; max-height: calc(100vh - 210px); overflow-y: auto; }
+.instrument.aside { top: 104px; bottom: auto; width: 250px; max-height: calc(100vh - 400px); scrollbar-width: thin; scrollbar-color: rgba(143, 179, 160, 0.4) transparent; }
+.instrument.aside .readout { font-size: 12px; }
+.instrument.aside .readout dd { font-size: 12px; }
+.instrument.aside .readout dd.big { font-size: 20px; }
 .instrument h4 { color: var(--paper); font-size: 16px; margin-bottom: 2px; }
 .readout { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; margin: 8px 0; font-size: 13px; }
 .readout dt { color: var(--fog); }
@@ -225,12 +229,15 @@ label.field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; 
 
 .card-info { position: absolute; left: 14px; top: 96px; width: 340px; max-height: calc(100vh - 210px); overflow-y: auto; z-index: 7; }
 .card-info h4 { color: var(--paper); font-size: 17px; }
-.overlay-reticle { position: absolute; inset: 0; pointer-events: none; }
+.overlay-reticle { position: absolute; inset: 0; pointer-events: none; animation: to-the-eye 0.36s ease-out both; }
+@keyframes to-the-eye { 0%, 55% { opacity: 0; transform: scale(1.35); } 100% { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .overlay-reticle { animation: none; } }
 .scope { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 50%, transparent 0, transparent 40vh, rgba(0,0,0,0.75) 44vh, #000 48vh); }
 .scope.bino { background: radial-gradient(circle at 37% 50%, transparent 0, transparent 37vh, rgba(0,0,0,0) 39vh, transparent 40vh), radial-gradient(circle at 63% 50%, transparent 0, transparent 37vh, transparent 40vh); }
 .shutter { position: absolute; inset: 0; background: #000; pointer-events: none; animation: shutter 0.16s; opacity: 0; }
 @keyframes shutter { 0% { opacity: 0.95; } 100% { opacity: 0; } }
 .pause { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; z-index: 6; }
+.pause.lost { width: min(460px, 90vw); padding: 22px 26px; z-index: 30; }
 .pause button { padding: 12px 26px; font-size: 16px; }
 .perf { position: absolute; right: 14px; bottom: 14px; font: 11px var(--mono); color: var(--fog); pointer-events: none; }
 

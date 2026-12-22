@@ -5,11 +5,14 @@ import { compassName, formatLatLon } from "../core/geo.ts";
 import { sunPosition } from "../core/solar.ts";
 import { plateKey, plateLabel, type Expedition, type FieldSpec, type Hypothesis, type MapOverlay, type Note, type NoteKind, type PhotoPlacement, type Pin, type PlateRef, type PlateVersion, type SavedStudy } from "../core/types.ts";
 import type { ShadowPlate } from "../vision/shadowTest.ts";
-import { Engine, probeGpu, type Snapshot } from "../world/engine.ts";
+import { Engine, type Snapshot } from "../world/engine.ts";
+import { probeGpu } from "../world/gpuProbe.ts";
 import { loadSettings, saveSettings, type Settings } from "../world/settings.ts";
 import { describeState, describeWmo } from "../world/sim.ts";
 import { detectChanges, type ChangeCluster } from "../vision/filters.ts";
 import { KeyGrid, Minimap, TargetCard } from "./Hud.tsx";
+import { faceOf, TELLS_TARGET } from "./toolFace.ts";
+import { aimingFor, atTheEye, pointsOf, undoPoint } from "./toolPoints.ts";
 import { CompassDial, CompassTape, GaugeDial, Reticle, WatchDial } from "./Dials.tsx";
 import { finishTraverse, HOTBAR, localPressure, magneticInfo, swElapsed, surveyStats, TOOLS, toolById, type Ctx, type InstrumentState, type ToolId } from "./instruments.ts";
 import { LabPanel, type LabTab } from "./LabPanel.tsx";
@@ -93,6 +96,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
     qnhRef: 1013,
     stopwatch: { running: false, start: 0, elapsed: 0, laps: [] },
     survey: [],
+    marks: [],
     gnomon: null,
     magnetic: false,
     pedometerZero: { steps: 0, distance: 0 },
@@ -114,6 +118,11 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
   const rereadRef = useRef<Parameters<typeof interpretPlate>[2] | null>(null);
   const toolRef = useRef(tool);
   toolRef.current = tool;
+  /** The instrument is held up to the eyes to be read. */
+  const [near, setNear] = useState(false);
+  /** The browser's words when it takes the graphics card away; null while all is well. */
+  const [lost, setLost] = useState<string | null>(null);
+  const pointsKey = useRef("");
   const panelRef = useRef(panel);
   panelRef.current = panel;
   const infoRef = useRef(info);
@@ -184,6 +193,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
       await probeGpu();
       engine = new Engine(glRef.current!, data, loadSettings());
       engineRef.current = engine;
+      engine.onLost = setLost;
       stateRef.current.qnhRef = engine.weather.now.pressureMsl;
       (window as unknown as { sestante: unknown }).sestante = { engine, addNote, benchmark: (offer: LidarOffer) => benchmark(engine!, offer) };
       engine.setPins(initial.pins);
@@ -356,6 +366,9 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
       // The same key again puts it back in the bag. A drone in flight stays up until it is recalled.
       if (toolRef.current === id && id !== "mano") return putAway();
       setToolState(id);
+      // In hand at once: a quick Z after the key must find the new instrument there.
+      engine.hands.equip(id);
+      setNear(false);
       applyZoomFor(id, engine);
       setShowReadout(true);
     },
@@ -470,7 +483,37 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
     [addNote],
   );
 
+  /** Hands the world what the tool wants drawn: at once after a point is fixed, not at the next refresh of the screen. */
+  const syncTool = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const id = toolRef.current;
+    const points = pointsOf(id, stateRef.current, engine.heightAt);
+    const last = points[points.length - 1];
+    const key = `${id}|${points.length}|${last?.x}|${last?.z}`;
+    if (key !== pointsKey.current) {
+      pointsKey.current = key;
+      engine.setSurvey(points);
+    }
+    const s = engine.snapshot();
+    engine.aiming = aimingFor(id, engine, points, s.look?.building, id === "bussola" || id === "geologo" ? magneticInfo(s.lat, s.lon, s.y).declination : 0);
+  }, []);
+
+  const undo = useCallback(() => {
+    const engine = engineRef.current!;
+    const state = stateRef.current;
+    const id = toolRef.current;
+    if (!undoPoint(id, state)) return;
+    if (id === "volumetro") engine.setHypotheses(expRef.current.hypotheses ?? [], state.volumeDraft);
+    if (id === "ipotesi") engine.setHypotheses(expRef.current.hypotheses ?? [], state.hypothesisDraft);
+    if (id === "sezione") setSectionPoints(state.section);
+    syncTool();
+  }, [syncTool]);
+
   const action = useCallback(() => {
+    // Read again now: the look kept for the screen can be six frames old, and a moving hand would record another point.
+    engineRef.current?.lookNow();
+    engineRef.current?.hands.gesture();
     const ctx = ctxFor();
     if (!ctx) return;
     const { engine, snap: s, state } = ctx;
@@ -618,11 +661,15 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
         if (note) {
           addNote(id === "telemetro" || id === "clinometro" || id === "sestante" || id === "geologo" ? "misura" : "strumento", note.title, note.text, { instrument: def.name, values: note.values });
           engine.audio.beep();
+          if (id === "telemetro" && s.look) {
+            state.marks = [...state.marks, { x: s.look.x, y: s.look.y, z: s.look.z }].slice(-2);
+            syncTool();
+          }
         } else if (id === "sestante") toast("Nessun astro nel mirino.");
         else if (id === "telemetro") toast("Nessun ritorno dal laser.");
       }
     }
-  }, [addNote, ctxFor, inspect, photograph, toast, updateExpedition]);
+  }, [addNote, ctxFor, inspect, photograph, syncTool, toast, updateExpedition]);
 
   // Keyboard.
   useEffect(() => {
@@ -658,7 +705,13 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
         engine.setFreeCursor(!engine.freeCursor);
       } else if (e.code === "Escape") engine.freeCursor = false;
       else if (e.code === "KeyQ") putAway();
-      else if (e.code === "KeyF" || e.code === "Enter") action();
+      else if (e.code === "KeyF" || e.code === "Enter") {
+        action();
+        syncTool();
+      } else if (e.code === "KeyZ") {
+        engine.hands.near = !engine.hands.near;
+        setNear(engine.hands.near);
+      } else if (e.code === "Backspace" || e.code === "Delete") undo();
       else if (e.code === "KeyE") {
         if (infoRef.current) {
           setInfo(null);
@@ -686,13 +739,16 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [action, addNote, inspect, openPanel, putAway, setTool]);
+  }, [action, addNote, inspect, openPanel, putAway, setTool, syncTool, undo]);
 
   // With the pointer captured the mouse is the tool: left uses it, right puts it away.
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
       if (!engineRef.current?.isLocked) return;
-      if (e.button === 0) action();
+      if (e.button === 0) {
+        action();
+        syncTool();
+      }
       else if (e.button === 2) putAway();
     };
     const onMenu = (e: MouseEvent) => {
@@ -704,7 +760,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("contextmenu", onMenu);
     };
-  }, [action, putAway]);
+  }, [action, putAway, syncTool]);
 
   // Wheel works the magnifying optics; with anything else in hand it runs through the hotbar.
   const lastWheel = useRef(0);
@@ -1117,7 +1173,9 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
   const def = toolById(tool);
   const reading = ctxNow ? def.read(ctxNow) : null;
   const projection = engineRef.current?.data.projection;
-  const scoped = tool === "binocolo" || tool === "monocolo" || tool === "fotocamera" || tool === "sestante";
+  const scoped = atTheEye(tool);
+  // The instrument in hand carries its own dial and screen: the card then moves out of its way and drops the drawing.
+  const inHand = settings.hands && !settings.thirdPerson && !snap?.drone && !scoped;
   const weather = engineRef.current?.weather;
   const engine = engineRef.current;
   const groups = useMemo(() => [...new Set(TOOLS.map((item) => item.group))], []);
@@ -1140,6 +1198,20 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
     const p = localPressure(ctxNow);
     return <GaugeDial value={p} min={960} max={1050} step={15} unit="hPa" label="Barometro" marker={state.qnhRef} />;
   }, [ctxNow, def.dial, showReadout]);
+
+  useEffect(() => {
+    const hands = engineRef.current?.hands;
+    hands?.equip(tool);
+    setNear(hands?.near ?? false);
+    syncTool();
+  }, [tool, ready, syncTool]);
+
+  // The same numbers as the card, on the instrument itself.
+  useEffect(() => {
+    if (!ctxNow || !reading) return;
+    ctxNow.engine.hands.show(faceOf(ctxNow, def, reading));
+    syncTool();
+  }, [snap, tool]);
 
   if (error) {
     return (
@@ -1171,8 +1243,8 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
       {ready && snap && engine && (
         <div className="hud">
           {scoped && <Reticle kind={tool as "binocolo"} zoom={snap.zoom} />}
-          {!scoped && <div className="crosshair" />}
-          {!scoped && <TargetCard snap={snap} />}
+          {!scoped && !(inHand && near) && <div className="crosshair" />}
+          {!scoped && !(inHand && (near || TELLS_TARGET.has(tool))) && <TargetCard snap={snap} />}
           {settings.minimap && <Minimap engine={engine} snap={snap} />}
           {settings.showCompassTape && <CompassTape heading={snap.heading} sun={snap.sunAlt > 0 ? (snap.sunAz * 180) / Math.PI : null} moon={snap.moonAlt > 0 ? (snap.moonAz * 180) / Math.PI : null} />}
           <div className="hud-tl hud-card">
@@ -1226,7 +1298,19 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
           {!snap.locked && !panel && engine.freeCursor && (
             <div className="free-chip small">Cursore libero: continui a camminare. Clic sul mondo o Tab per tornare a guardare.</div>
           )}
-          {!snap.locked && !panel && !engine.freeCursor && (
+          {lost !== null && (
+            <div className="pause hud-card lost" role="alert">
+              <h2>La scheda grafica si è fermata</h2>
+              <p>
+                {/memory/i.test(lost) ? "La memoria della scheda è finita: di solito la occupano altri programmi o altre schede del browser." : "Il browser ha tolto la scheda grafica a questa pagina."} Il registro è salvo. Chiudi ciò che
+                pesa sulla scheda e riapri il campo.
+              </p>
+              <button className="btn primary" onClick={() => location.reload()}>
+                Riapri il campo
+              </button>
+            </div>
+          )}
+          {!snap.locked && lost === null && !panel && !engine.freeCursor && (
             <div className="pause">
               <h2>{engine.data.spec.name}</h2>
               <button className="btn primary" onClick={() => engine.lock()}>
@@ -1238,15 +1322,15 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
               </button>
             </div>
           )}
-          {showReadout && tool !== "mano" && reading && (
-            <section className={`instrument hud-card ${snap.speed > 0.4 ? "walking" : ""}`} aria-label={def.name}>
+          {showReadout && tool !== "mano" && reading && !(inHand && near) && (
+            <section className={`instrument hud-card ${snap.speed > 0.4 ? "walking" : ""} ${inHand ? "aside" : ""}`} aria-label={def.name}>
               <div className="row">
                 <h4 className="grow">{def.name}</h4>
                 <button className="btn tiny ghost" title="Riponi (Q o clic destro)" onClick={putAway}>
                   ×
                 </button>
               </div>
-              {dial}
+              {!inHand && dial}
               <dl className="readout">
                 {reading.big && (
                   <>
@@ -1262,7 +1346,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
                 ))}
               </dl>
               {reading.note && <p className="small muted">{reading.note}</p>}
-              {snap.locked && <p className="small muted" style={{ margin: "0 0 6px" }}>Clic o F usa · Clic destro o Q ripone · Tab per i pulsanti</p>}
+              {snap.locked && <p className="small muted" style={{ margin: "0 0 6px" }}>Clic o F usa{inHand ? " · Z avvicina" : ""}{TELLS_TARGET.has(tool) ? " · Canc annulla" : ""} · Clic destro o Q ripone · Tab per i pulsanti</p>}
               <div className="row wrap">
                 {def.actionLabel && (
                   <button className="btn tiny primary" onClick={action}>

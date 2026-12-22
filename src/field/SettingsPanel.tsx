@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { gpuAvailable, type Engine } from "../world/engine.ts";
+import type { Engine } from "../world/engine.ts";
+import { gpuVerdict } from "../world/gpuProbe.ts";
 import { PRESETS, type Settings } from "../world/settings.ts";
 import { WEATHER_PRESETS, type WeatherValues } from "../world/sim.ts";
 import { sunEvents } from "../core/solar.ts";
@@ -231,8 +232,9 @@ export function SettingsPanel({ engine, settings, onChange, onClose, onShotDay, 
                     Per questa visita il motore lo sceglie l'indirizzo (motore={fromAddress}). La tua scelta salvata è {settings.engine === "auto" ? "automatica" : settings.engine === "webgpu" ? "WebGPU" : "WebGL2"}: vale quando apri il campo senza quel parametro.
                   </p>
                 ) : (
-                  (settings.engine === "auto" ? (gpuAvailable() ? "webgpu" : "webgl2") : settings.engine) !== (engine.gpu ? "webgpu" : "webgl2") && <p className="hint">Il motore cambia al prossimo ingresso nel campo: ricarica la pagina.</p>
+                  (settings.engine === "auto" ? (gpuVerdict()?.ok ? "webgpu" : "webgl2") : settings.engine) !== (engine.gpu ? "webgpu" : "webgl2") && <p className="hint">Il motore cambia al prossimo ingresso nel campo: ricarica la pagina.</p>
                 )}
+                {!fromAddress && settings.engine === "auto" && !engine.gpu && gpuVerdict()?.reason && <p className="hint">Disegna WebGL2: {gpuVerdict()!.reason}.</p>}
                 {engine.gpu && (
                   <p className="hint">
                     Motore WebGPU attivo{engine.gpu.report.backend === "WebGL2" ? `, disegnato tramite WebGL2 (${engine.gpu.report.reason})` : " sulla scheda grafica"}. Portati: {parts(engine.gpu.report.ported)}. Ancora semplificati: {parts(engine.gpu.report.missing)}. Nascosti: {parts(engine.gpu.report.hidden)}.
@@ -288,6 +290,9 @@ export function SettingsPanel({ engine, settings, onChange, onClose, onShotDay, 
                 <Slider label="Lunga posa" note="Esposizioni sommate per ogni foto a lunga posa" value={settings.longExposure} min={8} max={128} step={8} format={(v) => `${v}`} onChange={(v) => set("longExposure", v)} />
                 <Slider label="Studio della luce" note="Campioni per pixel: più sono, meno rumore e più attesa" value={settings.traceSamples} min={16} max={512} step={16} format={(v) => `${v}`} onChange={(v) => set("traceSamples", v)} />
                 <Slider label="Campo visivo" value={settings.fov} min={40} max={110} step={1} format={(v) => `${v}°`} onChange={(v) => set("fov", v)} />
+                <Check label="Strumento in mano" note="Il modello con quadrante e display vivi. Tasto Z per avvicinarlo" value={settings.hands} onChange={(v) => set("hands", v)} />
+                <Check label="Misure nel mondo" note="Punto mirato, contorno e quota dell'edificio, lunghezze dei lati" value={settings.aim} onChange={(v) => set("aim", v)} />
+                <Check label="Bussola in alto" note="Con sole e luna" value={settings.showCompassTape} onChange={(v) => set("showCompassTape", v)} />
                 <Check label="Mappa nell'angolo" note="La ripresa dall'alto, girata con lo sguardo" value={settings.minimap} onChange={(v) => set("minimap", v)} />
                 <Check label="Prestazioni a schermo" value={settings.showPerf} onChange={(v) => set("showPerf", v)} />
               </>

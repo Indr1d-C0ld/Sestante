@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { gpuVerdict } from "./gpuProbe.ts";
 import { CSM } from "three/addons/csm/CSM.js";
 import { dirVector, moonPosition, sunPosition } from "../core/solar.ts";
 import type { Hypothesis, Pin } from "../core/types.ts";
@@ -14,7 +15,11 @@ import { WorldQuery, type Hit } from "./query.ts";
 import { makeGroundMaterials } from "./ground.ts";
 import { canvasTexture, dataTexture, makeNoiseTexture, shade, U } from "./shading.ts";
 import type { Settings } from "./settings.ts";
+import { Aim } from "./aim.ts";
 import { buildFigure, poseFigure, type AltEgo, type Figure } from "./avatar.ts";
+import { Hands } from "./hands.ts";
+import { walkCycle } from "../core/measure.ts";
+import { PROVENANCE_LEGEND } from "./shading.ts";
 import { SimClock, WeatherModel } from "./sim.ts";
 import { Sky } from "./sky.ts";
 import { Streets } from "./streets.ts";
@@ -25,6 +30,8 @@ export type Snapshot = {
   x: number;
   y: number;
   z: number;
+  /** Height of the eyes, where every sight and measure starts. */
+  eyeY: number;
   lat: number;
   lon: number;
   ground: number;
@@ -59,34 +66,14 @@ export type EngineHooks = {
 
 const TONE = { agx: 0, aces: 1, neutral: 2 } as const;
 
-let gpuHere: boolean | null = null;
+/** The colour the provenance view gives to the origin of a building's height. */
+export const heightColor = (b: { source: string }) => PROVENANCE_LEGEND[/^(OSM|laser|LiDAR)/.test(b.source) ? 0 : /^ombr|ripresa/.test(b.source) ? 1 : 2]!.color;
 
-/**
- * Whether this browser offers WebGPU on a real graphics card: an adapter, not a fallback or software one. Asked once,
- * before the field opens. Where it says no, "auto" takes the WebGL2 engine itself rather than the WebGPU engine drawing
- * through WebGL2, a path less tried.
- */
-export async function probeGpu() {
-  if (gpuHere != null) return gpuHere;
-  try {
-    const gpu = (navigator as unknown as { gpu?: { requestAdapter(o: object): Promise<{ info?: Record<string, unknown> } | null> } }).gpu;
-    const adapter = gpu ? await gpu.requestAdapter({ powerPreference: "high-performance" }) : null;
-    const info = adapter?.info ?? {};
-    gpuHere = !!adapter && !info.isFallbackAdapter && !/swiftshader|llvmpipe|software/i.test(`${info.vendor} ${info.architecture} ${info.description}`);
-  } catch {
-    gpuHere = false;
-  }
-  return gpuHere;
-}
-
-/** The answer of probeGpu, or null before it was asked. */
-export const gpuAvailable = () => gpuHere;
-
-/** The engine is asked for by the setting, or by ?motore=webgpu in the address for a single visit; "auto" follows probeGpu. */
+/** The engine is asked for by the setting, or by ?motore=webgpu in the address for a single visit; "auto" follows probeGpu, asked before the field opens. Where that says no, "auto" takes the WebGL2 engine itself rather than the WebGPU engine drawing through WebGL2, a path less tried. */
 export function wantsGpu(settings: Settings) {
   const asked = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("motore");
   if (asked) return asked.startsWith("webgpu");
-  if (settings.engine === "auto") return gpuHere === true;
+  if (settings.engine === "auto") return gpuVerdict()?.ok === true;
   return settings.engine === "webgpu";
 }
 
@@ -122,8 +109,11 @@ export class Engine {
   private torch: THREE.SpotLight;
   private ambient: THREE.AmbientLight;
   private pinsGroup = new THREE.Group();
-  private surveyLine: THREE.Line;
-  private surveyDots: THREE.Points;
+  /** The instrument in hand, and the measures drawn in the world. */
+  readonly hands: Hands;
+  readonly aim: Aim;
+  /** What the instrument in hand wants drawn: the building in sight, the side from the last fixed point, marks along the height. */
+  aiming = { outline: true, drawing: false, every: null as number | null, scoped: false, declination: 0 };
   private gnomonGroup = new THREE.Group();
   private hypothesisGroup = new THREE.Group();
   private figuresGroup = new THREE.Group();
@@ -168,18 +158,25 @@ export class Engine {
   crouch = false;
   grounded = true;
   torchOn = false;
+  /** Called once if the browser takes the graphics card away, with its own words for it. */
+  onLost: ((message: string) => void) | null = null;
   renderMode = 0;
   zoom = 1;
   zoomTarget = 1;
   hideWorldEdge = false;
   freeCursor = false;
   private breathe = 0;
+  /** The walking cycle: a turn every two steps. */
   private bobPhase = 0;
   private bobY = 0;
+  /** Height of the eyes over the feet: crouching takes a moment. */
+  private eyeNow = 0;
+  /** The knees give when landing: how far down, and how fast. */
+  private dip = 0;
+  private dipV = 0;
   steps = 0;
   distance = 0;
   ascent = 0;
-  private strideLeft = 0;
   private lastStepTimes: number[] = [];
   private stageLeft = 0;
   private keys = new Set<string>();
@@ -212,6 +209,7 @@ export class Engine {
       // ?motore=webgpu-gl draws the WebGPU engine through WebGL2 on purpose, as a browser without WebGPU would.
       const forceWebGL = typeof location !== "undefined" && new URLSearchParams(location.search).get("motore") === "webgpu-gl";
       this.gpu = new GpuView(canvas, this.scene, this.camera, { size: settings.shadowSize, cascades: settings.cascades, far: settings.shadowFar }, forceWebGL);
+      this.gpu.onLost = (message) => this.lose(message);
     } else {
       const gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance", preserveDrawingBuffer: false });
       gl.outputColorSpace = THREE.LinearSRGBColorSpace;
@@ -220,6 +218,7 @@ export class Engine {
       gl.shadowMap.type = THREE.PCFShadowMap;
       gl.info.autoReset = true;
       this.gl = gl;
+      canvas.addEventListener("webglcontextlost", this.onContextLost);
     }
     this.camera.rotation.order = "YXZ";
     this.scene.add(this.world, this.pinsGroup, this.gnomonGroup, this.hypothesisGroup, this.figuresGroup, this.routeGroup, this.markerGroup, this.sightGroup, this.rayGroup, this.laserGroup);
@@ -260,16 +259,11 @@ export class Engine {
     this.meadow = new Meadow(this.plate.analysis.classMap, this.plate.analysis.width, this.plate.analysis.height, data.projection.halfX, data.projection.halfZ, this.heightAt, this.csm);
     this.buildWorld();
 
-    const lineGeo = new THREE.BufferGeometry();
-    lineGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(600), 3));
-    this.surveyLine = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xff9d3c, depthTest: false, transparent: true }));
-    this.surveyLine.frustumCulled = false;
-    this.surveyLine.renderOrder = 20;
-    this.surveyDots = new THREE.Points(lineGeo, new THREE.PointsMaterial({ color: 0xffd9a0, size: 6, sizeAttenuation: false, depthTest: false, transparent: true }));
-    this.surveyDots.frustumCulled = false;
-    this.surveyDots.renderOrder = 21;
-    this.scene.add(this.surveyLine, this.surveyDots);
-    this.surveyLine.geometry.setDrawRange(0, 0);
+    this.hands = new Hands(settings.altEgoShirt, settings.altEgoSkin);
+    this.aim = new Aim(this.heightAt);
+    // The hands live in the eye's own space: the camera has to be in the scene for them to be drawn.
+    this.camera.add(this.hands.group);
+    this.scene.add(this.camera, this.aim.group);
 
     // Starts on open ground as near to the centre as the map allows.
     const start = this.findOpenSpot(0, 0);
@@ -781,8 +775,18 @@ export class Engine {
     cancelAnimationFrame(this.rafId);
   }
 
+  private lose(message: string) {
+    if (this.disposed) return;
+    this.stop();
+    this.unlock();
+    this.onLost?.(message);
+  }
+
+  private onContextLost = () => this.lose("");
+
   dispose() {
     this.disposed = true;
+    this.canvas.removeEventListener("webglcontextlost", this.onContextLost);
     this.stop();
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
@@ -791,6 +795,8 @@ export class Engine {
     window.removeEventListener("blur", this.onBlur);
     this.audio.dispose();
     this.streets?.dispose();
+    this.hands.dispose();
+    this.aim.dispose();
     this.gl?.dispose();
     this.gl?.forceContextLoss();
     this.gpu?.dispose();
@@ -959,6 +965,11 @@ export class Engine {
           const gap = floor - this.pos.y;
           this.pos.y = gap < 0.6 ? this.pos.y + gap * Math.min(1, dt * 14) : floor;
           if (this.pos.y < floor - 0.3) this.pos.y = floor - 0.3;
+          // A fall is felt in the knees, and heard.
+          if (!this.grounded && this.vel.y < -2) {
+            this.dipV -= Math.min(2.2, -this.vel.y * 0.24);
+            this.audio.step(this.surfaceUnder(), U.uWet.value, Math.min(0.7, 0.3 - this.vel.y * 0.04));
+          }
           this.vel.y = 0;
           this.grounded = true;
         } else this.grounded = this.pos.y - floor < 0.08;
@@ -971,10 +982,10 @@ export class Engine {
         const rise = this.pos.y - before.y;
         if (rise > 0) this.ascent += rise;
         this.distance += moved;
-        this.strideLeft -= moved;
-        this.bobPhase += moved * (Math.PI * 2) / (s.stride * 2);
-        if (this.strideLeft <= 0) {
-          this.strideLeft = s.stride * (run ? 1.3 : 1);
+        // One cycle drives the count, the sound, the sway of the head and the legs seen from outside: they cannot drift apart.
+        const cycle = walkCycle(this.bobPhase, moved, s.stride * (run ? 1.3 : 1));
+        this.bobPhase = cycle.phase;
+        for (let i = 0; i < cycle.landed; i++) {
           this.steps++;
           const now = performance.now();
           this.lastStepTimes.push(now);
@@ -1001,16 +1012,22 @@ export class Engine {
       this.camera.updateProjectionMatrix();
     }
 
-    const eye = this.drone ? 0 : (this.crouch ? s.eye * 0.58 : s.eye);
+    const stand = this.crouch ? s.eye * 0.58 : s.eye;
+    this.eyeNow = this.eyeNow > 0 ? this.eyeNow + (stand - this.eyeNow) * Math.min(1, dt * 9) : stand;
+    const h = Math.min(dt, 0.05);
+    this.dipV += (-this.dip * 170 - this.dipV * 19) * h;
+    this.dip = THREE.MathUtils.clamp(this.dip + this.dipV * h, -0.3, 0.05);
+    const eye = this.drone ? 0 : this.eyeNow;
     const speedNow = Math.hypot(this.vel.x, this.vel.z);
-    this.bobY = Math.sin(this.bobPhase) * 0.024 * s.bob * Math.min(1, speedNow / 1.2);
+    // The head is lowest when a foot lands, highest as the body passes over it: twice in a cycle.
+    this.bobY = -Math.cos(this.bobPhase * 2) * 0.02 * s.bob * Math.min(1, speedNow / 1.2) + (this.drone ? 0 : this.dip * (s.bob > 0 ? 1 : 0));
     this.breathe += dt;
     const sway = this.zoom > 1.5 ? 0.00034 * this.zoom * (this.crouch ? 0.35 : 1) : 0;
     this.camera.position.set(this.pos.x, this.pos.y + eye + this.bobY, this.pos.z);
     this.camera.rotation.set(
       this.droneNadir && this.drone ? -Math.PI / 2 : this.pitch + Math.sin(this.breathe * 0.9) * sway,
       this.yaw + Math.sin(this.breathe * 0.63) * sway * 0.7,
-      Math.sin(this.bobPhase * 0.5) * 0.0018 * s.bob * Math.min(1, speedNow / 1.2),
+      Math.sin(this.bobPhase) * 0.0018 * s.bob * Math.min(1, speedNow / 1.2),
     );
     this.boom = 0;
     const outside = s.thirdPerson && !this.drone;
@@ -1021,8 +1038,7 @@ export class Engine {
         else if (Math.abs(((this.bodyYaw - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI) > 1.2) this.bodyYaw = this.yaw;
         this.avatar.group.position.copy(this.pos);
         this.avatar.group.rotation.y = this.bodyYaw;
-        this.avatar.group.scale.y = this.crouch ? 0.62 : 1;
-        poseFigure(this.avatar, this.bobPhase, speedNow);
+        poseFigure(this.avatar, this.bobPhase, speedNow, (s.eye - this.eyeNow) / (s.eye * 0.42), this.grounded ? 0 : 1, this.pitch);
         // The boom shortens against ground and walls, rather than passing through them.
         this.camera.updateMatrixWorld();
         const back = new THREE.Vector3(0, 0, 1).applyQuaternion(this.camera.quaternion);
@@ -1049,16 +1065,57 @@ export class Engine {
 
     if (this.torchOn) {
       const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
-      this.torch.position.copy(this.camera.position).addScaledVector(new THREE.Vector3(0, -0.2, 0), 1);
+      // The lamp sits past the hand, or it would burn out the instrument it is meant to help read; closer when a wall is.
+      const target = this.lookCache?.dist ?? 60;
+      const ahead = this.settings.thirdPerson ? 0 : Math.min(0.6, target * 0.5);
+      this.torch.position.copy(this.camera.position).addScaledVector(forward, ahead);
+      this.torch.position.y -= 0.2;
       this.torch.target.position.copy(this.camera.position).addScaledVector(forward, 10);
       this.torch.target.updateMatrixWorld();
-      this.torch.intensity = 90;
+      // On a wall at arm's length the eye narrows: the full beam would leave only a white disc.
+      this.torch.intensity = 90 * THREE.MathUtils.clamp(target / 9, 0.1, 1);
     } else this.torch.intensity = 0;
 
     if (++this.lookCounter > 5) {
       this.lookCounter = 0;
       this.lookCache = this.castLook();
     }
+
+    const away = outside || this.drone || this.cinema !== null || this.zoom > 1.6;
+    this.hands.enabled = s.hands;
+    this.hands.update(dt, {
+      yaw: this.yaw,
+      pitch: this.pitch,
+      phase: this.bobPhase,
+      speed: this.grounded ? speedNow : 0,
+      running: k.has("ShiftLeft") || k.has("ShiftRight"),
+      vy: this.grounded ? 0 : this.vel.y,
+      ahead: this.lookCache && this.lookCache.kind !== "terreno" ? this.lookCache.dist : 99,
+      fov: this.camera.fov,
+      exposure: this.exposure * s.exposure,
+      wind: this.weather.now.wind,
+      declination: this.aiming.declination,
+      hidden: away && !this.aiming.scoped,
+      scoped: this.aiming.scoped,
+    });
+    this.aim.enabled = s.aim && !this.cinema;
+    // While a side is being drawn its end follows the crosshair at every frame.
+    if (this.aiming.drawing && this.aim.enabled) this.lookCache = this.castLook();
+    this.aim.update({
+      camera: this.camera,
+      eye: { x: this.pos.x, y: this.pos.y + eye, z: this.pos.z },
+      hit: this.lookCache,
+      exposure: this.exposure * s.exposure,
+      outline: this.aiming.outline && !this.aiming.scoped,
+      drawing: this.aiming.drawing,
+      sourceColor: heightColor,
+      every: this.aiming.every,
+    });
+  }
+
+  /** The look, cast now: what gets recorded is what the crosshair is on, not where it was a few frames ago. */
+  lookNow() {
+    return (this.lookCache = this.castLook());
   }
 
   private surfaceUnder(): "erba" | "pietra" | "terra" | "tetto" {
@@ -1120,6 +1177,7 @@ export class Engine {
     const key = JSON.stringify(alt);
     if (key === this.avatarKey) return;
     this.avatarKey = key;
+    this.hands.dress(alt.shirt, alt.skin);
     if (this.avatar) {
       this.scene.remove(this.avatar.group);
       this.avatar.dispose();
@@ -1312,12 +1370,9 @@ export class Engine {
     }
   }
 
+  /** The points an instrument has fixed, drawn with the length of their sides. */
   setSurvey(points: { x: number; y: number; z: number }[]) {
-    const attribute = this.surveyLine.geometry.getAttribute("position") as THREE.BufferAttribute;
-    const count = Math.min(points.length, 200);
-    for (let i = 0; i < count; i++) attribute.setXYZ(i, points[i]!.x, points[i]!.y + 0.02, points[i]!.z);
-    attribute.needsUpdate = true;
-    this.surveyLine.geometry.setDrawRange(0, count);
+    this.aim.setPoints(points);
   }
 
   plantGnomon(x: number, z: number, height: number) {
@@ -1351,6 +1406,7 @@ export class Engine {
       x: this.pos.x,
       y: this.pos.y,
       z: this.pos.z,
+      eyeY: this.pos.y + (this.drone ? 0 : this.eyeNow || this.settings.eye),
       lat,
       lon,
       ground,
@@ -1507,9 +1563,24 @@ export class Engine {
     this.lastInfo = gpu.info();
   }
 
+  /** Pictures show the place, without the bearer's hands nor the marks of the sight; the measures fixed in the world stay. */
+  private bareView() {
+    const hands = this.hands.group.visible;
+    this.hands.group.visible = false;
+    const restore = this.aim.bare();
+    return () => {
+      this.hands.group.visible = hands;
+      restore();
+    };
+  }
+
   /** Grabs the frame just drawn; the drawing buffer is only valid until the browser composites. */
   photograph(maxWidth = 1600) {
+    const bare = this.bareView();
+    // The temporal antialiasing remembers the hands for a few frames.
+    if (this.gpu) for (let i = 0; i < 4; i++) this.render();
     this.render();
+    bare();
     const source = this.canvas;
     const scale = Math.min(1, maxWidth / source.width);
     const out = document.createElement("canvas");
@@ -1541,6 +1612,7 @@ export class Engine {
     const sunRadius = 0.00465 * 2.2;
     this.stop();
     this.still = true;
+    const bare = this.bareView();
     try {
       for (let i = 0; i < frames; i++) {
         // Halton (2,3): even coverage for any number of frames.
@@ -1568,6 +1640,7 @@ export class Engine {
         await new Promise((resolve) => requestAnimationFrame(resolve));
       }
     } finally {
+      bare();
       this.still = false;
       camera.clearViewOffset();
       this.sunJitter.set(0, 0, 0);

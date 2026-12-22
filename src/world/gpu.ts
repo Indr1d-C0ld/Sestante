@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { probeGpu } from "./gpuProbe.ts";
 import { MeshBasicNodeMaterial, MeshStandardNodeMaterial, WebGPURenderer } from "three/webgpu";
 import { abs, attribute, cameraPosition, cameraViewMatrix, dot, float, Fn, int, max, mix, normalView, normalWorld, normalWorldGeometry, positionWorld, pow, select, smoothstep, texture, uniform, vec2, vec3, vec4, step } from "three/tsl";
 import { CSMShadowNode } from "three/addons/csm/CSMShadowNode.js";
@@ -90,6 +91,8 @@ export class GpuView {
   post: GpuPost | null = null;
   private sunLight: THREE.DirectionalLight;
   private csm: Any = null;
+  /** The browser has taken the graphics card away: nothing will be drawn any more. */
+  onLost: ((message: string) => void) | null = null;
   readonly report: GpuReport = { backend: "in avvio", reason: null, ported: [], missing: [], hidden: [] };
   private size = { w: 2, h: 2 };
   private cloudBase = 0;
@@ -100,22 +103,19 @@ export class GpuView {
     this.sky = new GpuSky(this, camera);
     scene.add(this.sky.dome);
     this.ready = (async () => {
-      // A software adapter (SwiftShader, a "fallback adapter") is slower than WebGL2 on the real GPU, and here it drew black.
-      let reason: string | null = forceWebGL ? "richiesto" : null;
-      if (!reason) {
-        const gpu = (navigator as Any).gpu;
-        const adapter = gpu ? await gpu.requestAdapter({ powerPreference: "high-performance" }).catch(() => null) : null;
-        const info = adapter?.info ?? {};
-        if (!gpu) reason = "il browser non offre WebGPU";
-        else if (!adapter) reason = "nessuna scheda grafica per WebGPU";
-        else if (info.isFallbackAdapter || /swiftshader|llvmpipe|software/i.test(`${info.vendor} ${info.architecture} ${info.description}`)) reason = "WebGPU solo in software";
-      }
+      const reason = forceWebGL ? "richiesto" : (await probeGpu()).reason;
       const renderer = new WebGPURenderer({ canvas, antialias: false, powerPreference: "high-performance", forceWebGL: reason !== null });
       renderer.toneMapping = THREE.NoToneMapping;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.shadowMap.enabled = shadow.size > 0;
       renderer.shadowMap.type = THREE.PCFShadowMap;
       await renderer.init();
+      // The browser can take the card away at any time, most often when its memory runs out: from then on every frame is black.
+      const tell = (renderer as Any).onDeviceLost as (info: Any) => void;
+      (renderer as Any).onDeviceLost = (info: Any) => {
+        tell.call(renderer, info);
+        this.onLost?.(String(info?.message ?? ""));
+      };
       const backend = (renderer as Any).backend;
       this.report.backend = backend?.isWebGPUBackend ? "WebGPU" : "WebGL2";
       this.report.reason = this.report.backend === "WebGL2" ? (reason ?? "WebGPU non avviato") : null;
@@ -206,8 +206,15 @@ export class GpuView {
       const basic = new MeshBasicNodeMaterial({ color: (source.color ?? new THREE.Color(1, 1, 1)).clone(), transparent: material.transparent, depthTest: material.depthTest });
       return basic;
     }
+    // Unlit marks (routes, poles, strokes of the sight) stay unlit.
+    if ((material as THREE.MeshBasicMaterial).isMeshBasicMaterial) {
+      return new MeshBasicNodeMaterial({ color: source.color.clone(), map: source.map, side: material.side, transparent: material.transparent, opacity: material.opacity, depthTest: material.depthTest, depthWrite: material.depthWrite, vertexColors: material.vertexColors });
+    }
     const out = new MeshStandardNodeMaterial({
       color: source.color?.clone() ?? new THREE.Color(1, 1, 1),
+      emissive: source.emissive?.clone() ?? new THREE.Color(0, 0, 0),
+      emissiveMap: source.emissiveMap ?? null,
+      emissiveIntensity: source.emissiveIntensity ?? 1,
       roughness: source.roughness ?? 0.8,
       metalness: source.metalness ?? 0,
       map: source.map ?? null,

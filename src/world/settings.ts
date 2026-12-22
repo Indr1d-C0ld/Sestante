@@ -59,6 +59,9 @@ export type Settings = {
   ambience: number;
   showCompassTape: boolean;
   minimap: boolean;
+  /** The instrument seen in hand, and what the sight draws in the world. */
+  hands: boolean;
+  aim: boolean;
   northArrow: boolean;
   gridOverlay: boolean;
   plateOpacity: number;
@@ -127,6 +130,8 @@ export const DEFAULT_SETTINGS: Settings = {
   ambience: 0.7,
   showCompassTape: true,
   minimap: true,
+  hands: true,
+  aim: true,
   northArrow: true,
   gridOverlay: false,
   plateOpacity: 1,

@@ -4,6 +4,7 @@ import { alignments, astroEvents } from "../core/archaeo.ts";
 import { toMgrs } from "../core/coords.ts";
 import { adjustTraverse, SURVEY_CLASSES, type TraverseLeg } from "../core/fieldwork.ts";
 import type { FireRow, OwmNow } from "../core/api.ts";
+import { metres, spanOf } from "../core/measure.ts";
 import type { Engine, Snapshot } from "../world/engine.ts";
 import { BANDS, heightErrorsFrom, sampleSpectrum, volumeOfBuilding, type HeightError, type Spectrum } from "./research.ts";
 import { crownVolume, formatRange, formatVolume, planMeasures } from "../vision/volume.ts";
@@ -25,6 +26,8 @@ export type InstrumentState = {
   qnhRef: number;
   stopwatch: { running: boolean; start: number; elapsed: number; laps: number[] };
   survey: { x: number; y: number; z: number }[];
+  /** The rangefinder's last two points: the distance between them needs no walking. */
+  marks: { x: number; y: number; z: number }[];
   gnomon: { x: number; y: number; z: number; h: number } | null;
   magnetic: boolean;
   pedometerZero: { steps: number; distance: number };
@@ -197,6 +200,12 @@ export function finishTraverse(state: InstrumentState, closed: boolean) {
   if (!start || !legs.length) return null;
   return adjustTraverse(start, legs, closed);
 }
+
+/** Between two points sighted from the same place. */
+const betweenRows = (span: ReturnType<typeof spanOf>): [string, string][] => [
+  ["Dal punto fissato", metres(span.distance)],
+  ["Dislivello fra i due", `${span.rise >= 0 ? "+" : "−"}${Math.abs(span.rise).toFixed(2)} m · ${fmt(span.slope)}°`],
+];
 
 const nearestFires = (rows: FireRow[], snap: Snapshot) =>
   rows
@@ -760,31 +769,34 @@ export const TOOLS: ToolDef[] = [
     id: "telemetro",
     name: "Telemetro laser",
     group: "Misurare",
-    blurb: "Distanza inclinata e orizzontale, dislivello e azimut del punto inquadrato. Ogni scatto va nel registro.",
+    blurb: "Distanza inclinata e orizzontale, dislivello e azimut del punto inquadrato. Dopo il primo scatto misura anche fra i due punti, restando fermo. Canc toglie il punto.",
     icon: ICONS.telemetro,
     actionLabel: "Misura",
-    read: ({ snap }) => {
+    read: ({ snap, state }) => {
       const look = snap.look;
+      const from = state.marks[state.marks.length - 1];
       if (!look || look.kind === "cielo") return { big: ["Distanza", "---"], rows: [["Bersaglio", "fuori portata"]], note: "Portata 4 km." };
       const h = look.dist * Math.cos((snap.pitch * Math.PI) / 180);
       return {
         big: ["Distanza", `${fmt(look.dist, look.dist < 100 ? 2 : 1)} m`],
         rows: [
+          ...(from ? betweenRows(spanOf(from, look)) : []),
           ["Orizzontale", `${fmt(h)} m`],
-          ["Dislivello", `${fmt(look.y - (snap.y + 1.68))} m`],
+          ["Dislivello", `${fmt(look.y - snap.eyeY)} m`],
           ["Azimut", `${fmt(snap.heading, 0)}° ${compassName(snap.heading)}`],
           ["Bersaglio", look.kind + (look.building?.tags?.name ? ` · ${look.building.tags.name}` : "")],
         ],
       };
     },
-    note: ({ snap }) => {
+    note: ({ snap, state }) => {
       const look = snap.look;
       if (!look || look.kind === "cielo") return null;
+      const from = state.marks[state.marks.length - 1];
       const h = look.dist * Math.cos((snap.pitch * Math.PI) / 180);
       return {
         title: `${fmt(look.dist)} m su ${look.kind}`,
         text: look.building?.tags?.name ? `Bersaglio: ${look.building.tags.name}.` : `Azimut ${fmt(snap.heading, 0)}° ${compassName(snap.heading)}.`,
-        values: { distanza: `${fmt(look.dist, 2)} m`, orizzontale: `${fmt(h)} m`, dislivello: `${fmt(look.y - (snap.y + 1.68))} m`, azimut: `${fmt(snap.heading)}°` },
+        values: { distanza: `${fmt(look.dist, 2)} m`, orizzontale: `${fmt(h)} m`, dislivello: `${fmt(look.y - snap.eyeY)} m`, azimut: `${fmt(snap.heading)}°`, ...(from ? Object.fromEntries(betweenRows(spanOf(from, look)).map(([label, value]) => [label.toLowerCase(), value])) : {}) },
       };
     },
   },

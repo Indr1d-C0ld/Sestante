@@ -49,6 +49,8 @@ export function Minimap({ engine, snap }: { engine: Engine; snap: Snapshot }) {
     if (!canvas) return;
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     const size = Math.round(canvas.clientWidth * ratio);
+    // In a small window the style sheet hides it, and it has no size to draw in.
+    if (size < 16) return;
     if (canvas.width !== size) canvas.width = canvas.height = size;
     const g = canvas.getContext("2d")!;
     const r = size / 2;
@@ -149,6 +151,8 @@ const KEYS: [string, string][] = [
   ["E", "ispeziona"],
   ["1–9", "strumenti"],
   ["Clic · F", "usa lo strumento"],
+  ["Z", "avvicinalo agli occhi"],
+  ["Canc", "annulla il punto"],
   ["Q", "riponilo"],
   ["Tab", "libera il cursore"],
   ["B", "borsa"],
