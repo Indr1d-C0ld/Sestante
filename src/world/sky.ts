@@ -155,7 +155,7 @@ vec4 marchClouds(vec3 ro, vec3 rd, float steps, float lightSteps) {
 }
 `;
 
-function make3dNoise(size = 48) {
+export function make3dNoise(size = 48) {
   const data = new Uint8Array(size ** 3);
   // Inverted Worley: billowy, tiling, cheap to precompute.
   const cells = 6;

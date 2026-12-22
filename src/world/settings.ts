@@ -1,3 +1,5 @@
+import type { Look } from "./gpuPost.ts";
+
 export type Settings = {
   preset: string;
   /** Which renderer draws the field, chosen when the field opens. "auto": WebGPU where the browser offers it on a real GPU. */
@@ -12,6 +14,13 @@ export type Settings = {
   bloom: number;
   clouds: number;
   aerial: number;
+  /** Shafts of sun through what stands in its way (WebGPU engine). */
+  shafts: number;
+  /** Temporal antialiasing, and the edge given back after it (WebGPU engine). */
+  antialias: boolean;
+  sharpness: number;
+  /** Colour grading of the finished frame (WebGPU engine); "analitico" leaves the colours alone. */
+  look: Look;
   treeDensity: number;
   treeNear: number;
   grass: number;
@@ -25,6 +34,8 @@ export type Settings = {
   showWater: boolean;
   deshadow: boolean;
   detail: number;
+  /** Asphalt, pavements and markings drawn from the map near the observer (WebGPU engine), over the plate. */
+  streets: boolean;
   relief: number;
   exposure: number;
   autoExposure: boolean;
@@ -47,6 +58,7 @@ export type Settings = {
   volume: number;
   ambience: number;
   showCompassTape: boolean;
+  minimap: boolean;
   northArrow: boolean;
   gridOverlay: boolean;
   plateOpacity: number;
@@ -78,6 +90,10 @@ export const DEFAULT_SETTINGS: Settings = {
   dynamicRes: true,
   targetFps: 40,
   aerial: 1,
+  shafts: 0.6,
+  antialias: true,
+  sharpness: 0.45,
+  look: "naturale",
   farField: true,
   showBuildings: true,
   showMasses: true,
@@ -87,6 +103,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showWater: true,
   deshadow: true,
   detail: 0.8,
+  streets: true,
   relief: 1,
   exposure: 1,
   autoExposure: true,
@@ -109,6 +126,7 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: 0.7,
   ambience: 0.7,
   showCompassTape: true,
+  minimap: true,
   northArrow: true,
   gridOverlay: false,
   plateOpacity: 1,

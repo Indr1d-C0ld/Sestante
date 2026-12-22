@@ -235,7 +235,7 @@ export function SettingsPanel({ engine, settings, onChange, onClose, onShotDay, 
                 )}
                 {engine.gpu && (
                   <p className="hint">
-                    Motore WebGPU attivo{engine.gpu.report.backend === "WebGL2" ? `, disegnato tramite WebGL2 (${engine.gpu.report.reason})` : " sulla scheda grafica"}. Portati: {parts(engine.gpu.report.ported)}. Ancora semplificati: {parts(engine.gpu.report.missing)}. Nascosti: {parts(engine.gpu.report.hidden)}. Mancano ancora nuvole, pioggia, neve, allagamento, proiezione delle foto e colori della provenienza.
+                    Motore WebGPU attivo{engine.gpu.report.backend === "WebGL2" ? `, disegnato tramite WebGL2 (${engine.gpu.report.reason})` : " sulla scheda grafica"}. Portati: {parts(engine.gpu.report.ported)}. Ancora semplificati: {parts(engine.gpu.report.missing)}. Nascosti: {parts(engine.gpu.report.hidden)}.
                   </p>
                 )}
                 <Slider label="Scala di rendering" value={settings.renderScale} min={0.5} max={2} step={0.05} format={(v) => `${(v * 100).toFixed(0)} %`} onChange={(v) => set("renderScale", v)} />
@@ -254,6 +254,23 @@ export function SettingsPanel({ engine, settings, onChange, onClose, onShotDay, 
                   </select>
                 </label>
                 <Slider label="Prospettiva aerea" value={settings.aerial} min={0} max={2} step={0.05} onChange={(v) => set("aerial", v)} />
+                {engine.gpu && (
+                  <>
+                    <Slider label="Raggi di sole" note="Fra ciò che copre il disco" value={settings.shafts} min={0} max={1.5} step={0.05} onChange={(v) => set("shafts", v)} />
+                    <Check label="Antialiasing temporale" note="Bordi puliti: somma i fotogrammi vicini" value={settings.antialias} onChange={(v) => set("antialias", v)} />
+                    <Slider label="Nitidezza" value={settings.sharpness} min={0} max={1} step={0.05} onChange={(v) => set("sharpness", v)} />
+                    <Check label="Strade dalla mappa" note="Asfalto, marciapiedi e segnaletica vicino a te: il tracciato è mappato, la segnaletica presunta" value={settings.streets} onChange={(v) => set("streets", v)} />
+                    <label className="setting">
+                      <span>Gradazione</span>
+                      <select value={settings.look} onChange={(e) => set("look", e.target.value as Settings["look"])}>
+                        <option value="naturale">Naturale</option>
+                        <option value="vivido">Vivida</option>
+                        <option value="cinema">Cinema</option>
+                        <option value="analitico">Analitica (colori non toccati)</option>
+                      </select>
+                    </label>
+                  </>
+                )}
                 <Slider label="Orizzonte" value={settings.drawFar} min={2000} max={40000} step={500} format={(v) => `${(v / 1000).toFixed(1)} km`} onChange={(v) => set("drawFar", v)} />
                 <label className="setting">
                   <span>Resa tonale</span>
@@ -271,6 +288,7 @@ export function SettingsPanel({ engine, settings, onChange, onClose, onShotDay, 
                 <Slider label="Lunga posa" note="Esposizioni sommate per ogni foto a lunga posa" value={settings.longExposure} min={8} max={128} step={8} format={(v) => `${v}`} onChange={(v) => set("longExposure", v)} />
                 <Slider label="Studio della luce" note="Campioni per pixel: più sono, meno rumore e più attesa" value={settings.traceSamples} min={16} max={512} step={16} format={(v) => `${v}`} onChange={(v) => set("traceSamples", v)} />
                 <Slider label="Campo visivo" value={settings.fov} min={40} max={110} step={1} format={(v) => `${v}°`} onChange={(v) => set("fov", v)} />
+                <Check label="Mappa nell'angolo" note="La ripresa dall'alto, girata con lo sguardo" value={settings.minimap} onChange={(v) => set("minimap", v)} />
                 <Check label="Prestazioni a schermo" value={settings.showPerf} onChange={(v) => set("showPerf", v)} />
               </>
             )}

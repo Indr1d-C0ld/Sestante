@@ -31,6 +31,9 @@ import {
   mix,
   normalize,
   normalView,
+  normalViewGeometry,
+  normalWorldGeometry,
+  positionView,
   positionWorld,
   pow,
   smoothstep,
@@ -42,6 +45,7 @@ import {
   vec4,
 } from "three/tsl";
 import type { GpuView } from "./gpu.ts";
+import { facade } from "./gpuFacade.ts";
 
 /**
  * TSL ports of the shade() patches, by material key. Each one follows its GLSL original in buildings.ts, nature.ts,
@@ -176,90 +180,6 @@ export function buildingLayers(view: GpuView, base: Any): Any {
   return select(view.bridge.value("uProv").greaterThan(0.5), provColor(prov.x, prov.y, positionWorld), projected);
 }
 
-const hash21 = Fn(([p]: Any[]) => {
-  const q: Any = fract(p.mul(vec2(123.34, 456.21)));
-  const r = q.add(dot(q, q.add(45.32)));
-  return fract(r.x.mul(r.y));
-});
-
-/**
- * Facades of buildings.ts WALL_MAP: five styles, windows lit at night, recesses darker. Every style is worked out and the
- * right one picked, so glass and recess can feed roughness, metalness and emission too; then projection and provenance.
- */
-function walls(view: GpuView, source: THREE.Material) {
-  const b = view.bridge;
-  const m = new MeshStandardNodeMaterial({ roughness: 0.86, metalness: 0, side: source.side });
-  const aM = attribute("aM", "vec2");
-  const wall = attribute("aColor", "vec3");
-  const info = attribute("aInfo", "vec3");
-  const floorH = max(info.x, 2.6);
-  const style = info.y;
-  const seed = info.z;
-  const grain = b.sample("uNoise", aM.mul(vec2(0.13, 0.19))).g;
-  const fine = b.sample("uNoise", aM.mul(0.9)).a;
-
-  // 0: rendered walls with bays, frames and shutters.
-  const q0 = vec2(aM.x.div(seed.mul(1.7).add(3.5)), aM.y.div(floorH));
-  const id0 = floor(q0);
-  const f0 = fract(q0);
-  const w0 = smoothstep(0.34, 0.36, f0.x).mul(smoothstep(0.66, 0.64, f0.x)).mul(smoothstep(0.26, 0.29, f0.y)).mul(smoothstep(0.8, 0.77, f0.y));
-  const frame = smoothstep(0.315, 0.33, f0.x).mul(smoothstep(0.685, 0.67, f0.x)).mul(smoothstep(0.22, 0.24, f0.y)).mul(smoothstep(0.84, 0.82, f0.y));
-  const shut = step(0.5, hash21(id0.add(seed))).mul(smoothstep(0.23, 0.245, f0.x)).mul(smoothstep(0.77, 0.755, f0.x)).mul(smoothstep(0.26, 0.29, f0.y)).mul(smoothstep(0.8, 0.77, f0.y)).mul(frame.oneMinus());
-  let c0: Any = wall.mul(grain.mul(0.3).add(0.82)).mul(fine.mul(0.12).add(0.92));
-  c0 = mix(c0, c0.mul(0.86).add(0.04), frame.mul(w0.oneMinus()).mul(0.8));
-  c0 = mix(c0, vec3(0.27, 0.32, 0.24).mul(hash21(vec2(seed, 3)).mul(0.5).add(0.7)), shut.mul(0.85));
-  c0 = c0.mul(mix(float(1), float(0.86), step(0.97, f0.y)));
-  c0 = mix(c0, mix(c0, wall.mul(0.6), 0.5), step(id0.y, 0));
-  const glass0 = step(0.5, w0);
-  c0 = mix(c0, vec3(0.1, 0.11, 0.12), glass0);
-  const lit0 = glass0.mul(step(0.62, hash21(id0.mul(1.7).add(seed.mul(9)))));
-
-  // 1: curtain wall of glass in mullions.
-  const q1 = vec2(aM.x.div(2.8), aM.y.div(floorH));
-  const f1 = fract(q1);
-  const mull = smoothstep(0.03, 0.05, f1.x).mul(smoothstep(0.97, 0.95, f1.x)).mul(smoothstep(0.05, 0.08, f1.y)).mul(smoothstep(0.93, 0.9, f1.y));
-  const c1 = mix(wall.mul(0.5), vec3(0.18, 0.22, 0.26), mull);
-  const lit1 = mull.mul(step(0.66, hash21(floor(q1).add(seed.mul(7)))));
-
-  // 2: ribbed sheds.
-  const rib = smoothstep(0.45, 0.55, abs(fract(aM.x.div(0.9)).sub(0.5)).mul(2));
-  const c2 = wall.mul(rib.mul(0.22).add(0.72)).mul(grain.mul(0.3).add(0.82)).mul(smoothstep(0.02, 0.05, abs(fract(aM.y.div(5)).sub(0.5))).mul(0.1).add(0.9));
-
-  // 3: monuments in arcades of ashlar.
-  const q3 = vec2(aM.x.div(6.6), aM.y.div(11.5));
-  const f3 = fract(q3);
-  const a3 = f3.sub(vec2(0.5, 0.3)).mul(vec2(6.6, 11.5));
-  const arch = max(step(abs(a3.x), 2.15).mul(step(a3.y, 0)).mul(step(-3.2, a3.y)), step(length(a3), 2.15).mul(step(0, a3.y))).mul(step(3.5, floor(q3).y).oneMinus());
-  const blocks3 = smoothstep(0, 0.05, abs(fract(aM.y.div(0.75)).sub(0.5))).mul(smoothstep(0, 0.03, abs(fract(aM.x.div(1.5).add(floor(aM.y.div(0.75)).mul(0.5))).sub(0.5))));
-  let c3: Any = wall.mul(grain.mul(0.4).add(0.66)).mul(blocks3.mul(0.2).add(0.82)).mul(fine.mul(0.15).add(0.9));
-  c3 = c3.mul(smoothstep(0.04, 0, abs(f3.y.sub(0.97))).mul(0.38).oneMinus());
-  c3 = mix(c3, mix(vec3(0.13, 0.105, 0.08), vec3(0.035, 0.03, 0.025), smoothstep(-3.2, 2.15, a3.y)), arch);
-
-  // 4: rough stone.
-  const blocks4 = smoothstep(0, 0.06, abs(fract(aM.y.div(0.55)).sub(0.5))).mul(smoothstep(0, 0.03, abs(fract(aM.x.div(1.1).add(floor(aM.y.div(0.55)).mul(0.5))).sub(0.5))));
-  const c4 = wall.mul(grain.mul(0.46).add(0.62)).mul(blocks4.mul(0.22).add(0.8)).mul(fine.mul(0.22).add(0.86));
-
-  const pick = (v0: Any, v1: Any, v2: Any, v3: Any, v4: Any) =>
-    style.lessThan(0.5).select(v0, style.lessThan(1.5).select(v1, style.lessThan(2.5).select(v2, style.lessThan(3.5).select(v3, v4))));
-  const glass: Any = pick(glass0, mull, float(0), float(0), float(0));
-  const lit: Any = pick(lit0, lit1, float(0), float(0), float(0));
-  const recess: Any = pick(float(0), float(0), float(0), arch, float(0));
-  let c: Any = pick(c0, c1, c2, c3, c4);
-  // Weather stains grow from the ground; openings hold no sky, so recesses stay dark.
-  c = c.mul(mix(float(0.68), float(1), smoothstep(0, 2.8, aM.y))).mul(mix(float(1), float(0.42), recess));
-  m.colorNode = buildingLayers(view, c);
-  // The GLSL original dims the glass's whole reflection; a standard material cannot, so the glass reflects less instead.
-  // With the provenance colours on, the facade is one flat colour: no glass, no lit windows.
-  const plain = step(0.5, b.value("uProv")).oneMinus();
-  m.roughnessNode = mix(float(0.86), float(0.22), step(0.5, glass).mul(plain)) as Any;
-  m.metalnessNode = mix(float(0), float(0.25), step(0.5, glass).mul(plain)) as Any;
-  m.emissiveNode = vec3(1.7, 1.15, 0.66)
-    .mul(b.value("uNight"))
-    .mul(step(0.5, lit).mul(plain))
-    .mul(hash21(floor(aM.div(vec2(3, floorH))).add(seed)).mul(0.8).add(0.5)) as Any;
-  return m;
-}
-
 /** Each instance's own phase, so neighbouring trees do not sway in step. The GLSL original drew it from the instance position. */
 const phaseOf = () => fract(sin(instanceIndex.toFloat().mul(12.9898)).mul(43758.5453)).mul(40);
 
@@ -278,22 +198,45 @@ function sway(view: GpuView) {
   return positionLocal.add(vec3(wind.x, 0, wind.y).mul(bend.mul(bend).mul(swing).mul(b.value("uWindAmp")).mul(0.022 / 6)));
 }
 
-/** Leaf cards: the leaf texture with its cut-out, tinted by each tree's colour, swaying. */
+/**
+ * Light on leaves: the crown's own outward normal, never turned for the back of a card, which would be lit from under the
+ * ground; leant towards the sun, since thin leaves pass on part of what falls on their other side.
+ */
+const leafNormal = (view: GpuView, through: number) => normalize(normalViewGeometry.add(cameraViewMatrix.mul(vec4(view.bridge.value("uSunDir"), 0)).xyz.mul(through))) as Any;
+
+/** Leaf cards: the leaf texture with its cut-out, tinted by each tree's colour, each spray a little its own, swaying. */
 function leaves(view: GpuView, source: THREE.Material) {
   const s = source as THREE.MeshStandardMaterial;
-  const m = new MeshStandardNodeMaterial({ map: s.map, alphaTest: s.alphaTest, side: THREE.DoubleSide, roughness: s.roughness, metalness: 0, vertexColors: s.vertexColors });
+  const m = new MeshStandardNodeMaterial({ map: s.map, alphaTest: s.alphaTest, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, vertexColors: s.vertexColors });
+  const b = view.bridge;
+  const p = positionWorld;
+  const patch = b.sample("uNoise", p.xz.mul(0.31).add(p.y.mul(0.27))).b;
+  const sun = b.value("uSunDir");
+  // Seen against the sun, leaves glow yellow-green.
+  const against = pow(max(dot(normalize(p.sub(cameraPosition)), sun), 0), 3).mul(smoothstep(-0.02, 0.15, sun.y));
+  // The cut-out is the texture's own: scaled with the colour, it ate the leaves away.
+  const tex = texture(s.map!, uv());
+  m.colorNode = vec4(tex.rgb.mul(patch.mul(0.6).add(0.72)).mul(mix(vec3(1), vec3(1.12, 1.04, 0.8), patch)).mul(mix(vec3(1), vec3(1.35, 1.32, 0.8), against)), tex.a) as Any;
+  m.normalNode = leafNormal(view, 0.38);
   m.positionNode = sway(view) as Any;
   return m;
 }
 
-/** Solid far crowns get their leafiness from world-space noise, so they do not read as polygons. */
+/** Far crowns: solid masses roughened by world-space noise, with the skin eaten away where it turns from the eye. */
 function crowns(view: GpuView, source: THREE.Material) {
   const b = view.bridge;
   const s = source as THREE.MeshStandardMaterial;
-  const m = new MeshStandardNodeMaterial({ roughness: s.roughness, metalness: 0, color: s.color.clone() });
+  const m = new MeshStandardNodeMaterial({ roughness: s.roughness, metalness: 0, color: s.color.clone(), alphaTest: 0.5 });
   const p = positionWorld;
-  const leafy = b.sample("uNoise", p.xz.mul(0.23).add(p.y.mul(0.19))).b.mul(0.6).add(b.sample("uNoise", p.zx.mul(0.9).add(p.y.mul(0.7))).a.mul(0.4));
-  m.colorNode = materialColor.mul(leafy.mul(1.1).add(0.46)) as Any;
+  const big = b.sample("uNoise", p.xz.mul(0.037).add(vec2(p.y.mul(0.031), p.y.mul(-0.027))));
+  const small = b.sample("uNoise", p.zx.mul(0.13).add(vec2(p.y.mul(0.11), p.y.mul(0.09))));
+  const leafy = big.b.mul(0.55).add(small.a.mul(0.45));
+  const fromAbove = smoothstep(-0.7, 0.8, normalWorldGeometry.y).mul(0.6).add(0.5);
+  m.colorNode = materialColor.mul(smoothstep(0.2, 0.85, leafy).mul(1.35).add(0.38)).mul(fromAbove) as Any;
+  const rough = vec3(small.b.sub(0.5), small.g.sub(0.5), big.a.sub(0.5));
+  m.normalNode = normalize(leafNormal(view, 0.25).add(rough.mul(1.5)));
+  const facing = dot(normalViewGeometry, normalize(positionView.negate()));
+  m.opacityNode = step(small.a.mul(0.5).add(small.b.mul(0.25)).sub(0.12), facing) as Any;
   m.positionNode = sway(view) as Any;
   return m;
 }
@@ -325,7 +268,9 @@ function grass(view: GpuView, source: THREE.Material) {
   const wind = b.value("uWindVec");
   const swing = sin(t.mul(2.3).add(phase)).add(sin(t.mul(4.1).add(phase.mul(1.3))).mul(0.6));
   m.positionNode = positionLocal.add(vec3(wind.x, 0, wind.y).mul(height.mul(height)).mul(swing).mul(b.value("uWindAmp")).mul(0.22)) as Any;
-  m.colorNode = vec4(mix(ground, vec3(g.mul(0.8), g.mul(1.25), g.mul(0.42)), 0.4).mul(mix(float(0.75), float(1.5), height.mul(2))).mul(tex.rgb), tex.a) as Any;
+  // Root to tip from the lawn's own shade to a lighter one, so a tuft grows out of the ground instead of standing on it.
+  m.colorNode = vec4(mix(ground, vec3(g.mul(0.86), g.mul(1.2), g.mul(0.5)), 0.4).mul(mix(float(0.8), float(1.55), height.mul(2))).mul(tex.rgb.mul(0.5).add(0.5)), tex.a) as Any;
+  m.normalNode = leafNormal(view, 0.2);
   return m;
 }
 
@@ -375,18 +320,24 @@ function flood(view: GpuView) {
   return m;
 }
 
+/** Pools of lamplight at night: soft discs added over the ground, brighter under the lamp and warm at the rim. */
+function lamps(view: GpuView) {
+  const m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2 });
+  const r = uv().sub(0.5).length().mul(2);
+  const fall = smoothstep(1, 0, r);
+  m.colorNode = mix(vec3(1, 0.56, 0.24), vec3(1, 0.8, 0.52), fall).mul(fall.mul(fall).mul(fall).mul(0.16)).mul(view.bridge.value("uNight")) as Any;
+  (m as Any).fog = false;
+  return m;
+}
+
 export const PORTED: Record<string, Port> = {
+  lamps,
   flood,
   precip: precipitation,
   ground: (view) => view.groundMaterial(),
   roofs: (view, source) => view.roofMaterial(source),
   far: (view, source) => view.standIn(source),
-  // Marked so that GpuView gives walls their own share of the sky's light (wallLight in gpu.ts).
-  walls: (view, source) => {
-    const m = weatherize(view, walls(view, source));
-    m.userData.wall = true;
-    return m;
-  },
+  walls: (view, source) => facade(view, source),
   leaves,
   crowns,
   trunks,

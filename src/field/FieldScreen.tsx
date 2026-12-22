@@ -9,6 +9,7 @@ import { Engine, probeGpu, type Snapshot } from "../world/engine.ts";
 import { loadSettings, saveSettings, type Settings } from "../world/settings.ts";
 import { describeState, describeWmo } from "../world/sim.ts";
 import { detectChanges, type ChangeCluster } from "../vision/filters.ts";
+import { KeyGrid, Minimap, TargetCard } from "./Hud.tsx";
 import { CompassDial, CompassTape, GaugeDial, Reticle, WatchDial } from "./Dials.tsx";
 import { finishTraverse, HOTBAR, localPressure, magneticInfo, swElapsed, surveyStats, TOOLS, toolById, type Ctx, type InstrumentState, type ToolId } from "./instruments.ts";
 import { LabPanel, type LabTab } from "./LabPanel.tsx";
@@ -1171,12 +1172,9 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
         <div className="hud">
           {scoped && <Reticle kind={tool as "binocolo"} zoom={snap.zoom} />}
           {!scoped && <div className="crosshair" />}
-          {!scoped && snap.look && snap.look.kind !== "cielo" && snap.look.dist < 300 && (
-            <div className="look-tag">
-              {snap.look.building?.tags?.name ?? snap.look.tree?.species ?? snap.look.prop?.feature.tags.name ?? snap.look.kind} · {snap.look.dist.toFixed(snap.look.dist < 20 ? 1 : 0)} m
-            </div>
-          )}
-          {settings.showCompassTape && <CompassTape heading={snap.heading} />}
+          {!scoped && <TargetCard snap={snap} />}
+          {settings.minimap && <Minimap engine={engine} snap={snap} />}
+          {settings.showCompassTape && <CompassTape heading={snap.heading} sun={snap.sunAlt > 0 ? (snap.sunAz * 180) / Math.PI : null} moon={snap.moonAlt > 0 ? (snap.moonAz * 180) / Math.PI : null} />}
           <div className="hud-tl hud-card">
             <h3>{engine.data.spec.name}</h3>
             <div className="mono small">{formatLatLon(snap.lat, snap.lon)}</div>
@@ -1230,15 +1228,11 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
           )}
           {!snap.locked && !panel && !engine.freeCursor && (
             <div className="pause">
+              <h2>{engine.data.spec.name}</h2>
               <button className="btn primary" onClick={() => engine.lock()}>
                 Clicca per camminare
               </button>
-              <p className="small hud-card" style={{ marginTop: 8 }}>
-                WASD cammina · Maiusc corre · Spazio salta · C si accovaccia · E ispeziona · 1–9 o rotella strumenti
-                <br />
-                <b>Clic o F usa lo strumento · Clic destro o Q lo ripone · Tab libera il cursore senza fermarti</b>
-                <br />B borsa · J registro · M carta · T archivio · G strati · P fonti · R laboratorio · O impostazioni · L torcia · Esc pausa
-              </p>
+              <KeyGrid />
               <button className="btn tiny" style={{ marginTop: 6 }} onClick={() => onExit(engine.data.spec)}>
                 Torna all'Atlante
               </button>

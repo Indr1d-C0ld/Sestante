@@ -30,6 +30,12 @@ export const U = {
   uFarHalf: { value: 12000 },
   uDrape: { value: null as THREE.Texture | null },
   uDrapeMix: { value: 0 },
+  /** Streets drawn from the map around the observer: mask, centre and side of the square (0 none), strength. */
+  uStreet: { value: null as THREE.Texture | null },
+  uStreetBox: { value: new THREE.Vector3() },
+  uStreetMix: { value: 1 },
+  /** 1 where the box is built up: only there may grey ground be read as asphalt or slabs rather than sand and rock. */
+  uUrban: { value: 1 },
   uProv: { value: 0 },
   uProjOn: { value: 0 },
   uProjTex: { value: null as THREE.Texture | null },

@@ -115,6 +115,9 @@ function reverseRing(ring: number[]) {
   return out;
 }
 
+/** The width of a bay for each style of facade, as the shaders draw it; stone and sheet have none to keep whole. */
+export const bayWidth = (style: number, seed: number) => (style < 0.5 ? 3.5 + seed * 1.7 : style < 1.5 ? 2.8 : style > 2.5 && style < 3.5 ? 6.6 : 0.3);
+
 function addWalls(sink: Sink, ring: number[], yBase: number, yTop: number, color: THREE.Color, floorH: number, style: number, seed: number, flip: boolean, groundRef: number) {
   const n = ring.length / 2;
   let u = 0;
@@ -135,13 +138,21 @@ function addWalls(sink: Sink, ring: number[], yBase: number, yTop: number, color
     }
     const v0 = yBase - groundRef;
     const v1 = yTop - groundRef;
-    const a = sink.vert(ax, yBase, az, nx, 0, nz, u, v0, color, floorH, style, seed);
-    const b = sink.vert(bx, yBase, bz, nx, 0, nz, u + len, v0, color, floorH, style, seed);
-    const c = sink.vert(bx, yTop, bz, nx, 0, nz, u + len, v1, color, floorH, style, seed);
-    const d = sink.vert(ax, yTop, az, nx, 0, nz, u, v1, color, floorH, style, seed);
-    if (flip) sink.index.push(a, c, b, a, d, c);
-    else sink.index.push(a, b, c, a, c, d);
-    u += len;
+    // Each side holds a whole number of bays, stretched a little to fit, so no window is cut by a corner; sides too
+    // short for one stay on the blank strip between two bays.
+    const bay = bayWidth(style, seed);
+    const start = Math.ceil(u / bay - 1e-6) * bay;
+    const count = len < bay * 0.6 ? 0 : Math.max(1, Math.round(len / bay));
+    const end = start + (count ? count * bay : Math.min(len, bay * 0.12));
+    const a = sink.vert(ax, yBase, az, nx, 0, nz, start, v0, color, floorH, style, seed);
+    const b = sink.vert(bx, yBase, bz, nx, 0, nz, end, v0, color, floorH, style, seed);
+    const c = sink.vert(bx, yTop, bz, nx, 0, nz, end, v1, color, floorH, style, seed);
+    const d = sink.vert(ax, yTop, az, nx, 0, nz, start, v1, color, floorH, style, seed);
+    // Counter-clockwise seen from where the normal points: the other way round the near facade was culled, and one saw
+    // through the building to the inside of its far wall.
+    if (flip) sink.index.push(a, b, c, a, c, d);
+    else sink.index.push(a, c, b, a, d, c);
+    u = end;
   }
 }
 
@@ -166,7 +177,10 @@ function addRoofTri(sink: Sink, a: number[], b: number[], c: number[], color: TH
   const ia = add(a);
   const ib = add(b);
   const ic = add(c);
-  sink.index.push(ia, ib, ic);
+  // Wound to agree with that normal: double-sided materials turn the normal of a face seen from its back.
+  const up = (b[2]! - a[2]!) * (c[0]! - a[0]!) - (b[0]! - a[0]!) * (c[2]! - a[2]!) >= 0;
+  if (up) sink.index.push(ia, ib, ic);
+  else sink.index.push(ia, ic, ib);
 }
 
 /**

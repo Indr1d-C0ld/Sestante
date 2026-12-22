@@ -1,11 +1,10 @@
 import * as THREE from "three";
-import { MeshBasicNodeMaterial, MeshStandardNodeMaterial, PMREMGenerator, RenderPipeline, WebGPURenderer } from "three/webgpu";
-import { abs, attribute, cameraPosition, cameraViewMatrix, clamp, dot, exp, float, Fn, getViewPosition, int, max, mix, mrt, normalView, normalWorld, output, pass, pmremTexture, positionWorld, screenUV, pow, select, smoothstep, step, texture, uniform, vec2, vec3, vec4 } from "three/tsl";
-import { ao } from "three/addons/tsl/display/GTAONode.js";
-import { gaussianBlur } from "three/addons/tsl/display/GaussianBlurNode.js";
+import { MeshBasicNodeMaterial, MeshStandardNodeMaterial, WebGPURenderer } from "three/webgpu";
+import { abs, attribute, cameraPosition, cameraViewMatrix, dot, float, Fn, int, max, mix, normalView, normalWorld, normalWorldGeometry, positionWorld, pow, select, smoothstep, texture, uniform, vec2, vec3, vec4, step } from "three/tsl";
 import { CSMShadowNode } from "three/addons/csm/CSMShadowNode.js";
-import { SkyMesh } from "three/addons/objects/SkyMesh.js";
-import { buildingLayers, cloudDensity, PORTED, projectPhoto, weatherize } from "./gpuMaterials.ts";
+import { buildingLayers, PORTED, projectPhoto, weatherize } from "./gpuMaterials.ts";
+import { GpuPost, type FrameLook } from "./gpuPost.ts";
+import { GpuSky } from "./gpuSky.ts";
 import { GROUND_LAYERS } from "./ground.ts";
 import { U } from "./shading.ts";
 
@@ -73,7 +72,10 @@ class Bridge {
   }
 }
 
-const MOONLIGHT = new THREE.Color(0.62, 0.7, 0.88);
+const MOONLIGHT = new THREE.Color(0.5, 0.56, 0.74);
+
+/** How much of the sky's light each material takes: envMapIntensity of its WebGL2 original. */
+const ENV_SHARE: Record<string, number> = { ground: 0.55, walls: 0.65, roofs: 0.5, leaves: 0.6, crowns: 0.55, grass: 0.5, water: 1, flood: 1 };
 
 /** `reason` says why WebGL2 draws when it does: the browser has no WebGPU, its WebGPU is software only, or it was asked. */
 export type GpuReport = { backend: "WebGPU" | "WebGL2" | "in avvio"; reason: string | null; ported: string[]; missing: string[]; hidden: string[] };
@@ -84,36 +86,19 @@ export class GpuView {
   isReady = false;
   readonly bridge = new Bridge();
   private converted = new WeakMap<THREE.Material, THREE.Material>();
-  private sky: SkyMesh;
+  readonly sky!: GpuSky;
+  post: GpuPost | null = null;
   private sunLight: THREE.DirectionalLight;
-  private hemi: THREE.HemisphereLight;
   private csm: Any = null;
   readonly report: GpuReport = { backend: "in avvio", reason: null, ported: [], missing: [], hidden: [] };
   private size = { w: 2, h: 2 };
-  private pipeline: RenderPipeline | null = null;
-  private aoStrength = uniform(0.8);
-  private aoNode: Any = null;
-  private bloomNode: Any = null;
-  private pmrem: PMREMGenerator | null = null;
-  private envSky: SkyMesh | null = null;
-  private envScene = new THREE.Scene();
-  private envTarget: THREE.WebGLRenderTarget | null = null;
-  private envSun = new THREE.Vector3(0, -2, 0);
-  private visibility = uniform(30000);
-  private aerial = uniform(1);
-  private grey = uniform(0);
-  private cloudLight = uniform(new THREE.Color(1, 1, 1));
-  private clouds: THREE.Mesh | null = null;
   private cloudBase = 0;
-  private cloudTop = uniform(2800);
-  private envCloud = -1;
-  private wallMats: Any[] = [];
-  private greyLight = uniform(new THREE.Color(0.7, 0.72, 0.76));
-  private hazeNode: Any = null;
-  sunColor = new THREE.Color(1, 0.96, 0.9);
-  ambientColor = new THREE.Color(0.5, 0.6, 0.75);
+  /** Materials lit by the sky, each with its own share of it. */
+  private lit: { m: Any; share: number }[] = [];
 
   constructor(canvas: HTMLCanvasElement, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, shadow: { size: number; cascades: number; far: number }, forceWebGL = false) {
+    this.sky = new GpuSky(this, camera);
+    scene.add(this.sky.dome);
     this.ready = (async () => {
       // A software adapter (SwiftShader, a "fallback adapter") is slower than WebGL2 on the real GPU, and here it drew black.
       let reason: string | null = forceWebGL ? "richiesto" : null;
@@ -126,9 +111,10 @@ export class GpuView {
         else if (info.isFallbackAdapter || /swiftshader|llvmpipe|software/i.test(`${info.vendor} ${info.architecture} ${info.description}`)) reason = "WebGPU solo in software";
       }
       const renderer = new WebGPURenderer({ canvas, antialias: false, powerPreference: "high-performance", forceWebGL: reason !== null });
-      renderer.toneMapping = THREE.AgXToneMapping;
+      renderer.toneMapping = THREE.NoToneMapping;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.shadowMap.enabled = shadow.size > 0;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
       await renderer.init();
       const backend = (renderer as Any).backend;
       this.report.backend = backend?.isWebGPUBackend ? "WebGPU" : "WebGL2";
@@ -136,24 +122,9 @@ export class GpuView {
       this.renderer = renderer;
       renderer.setPixelRatio(1);
       renderer.setSize(this.size.w, this.size.h, false);
-      this.buildPipeline(renderer);
-      this.pmrem = new PMREMGenerator(renderer);
+      this.post = new GpuPost(renderer, this.scene, this.camera, this.sky);
       this.isReady = true;
     })();
-
-    this.sky = new SkyMesh();
-    this.sky.scale.setScalar(450000);
-    (this.sky as Any).turbidity.value = 2.5;
-    (this.sky as Any).rayleigh.value = 1.2;
-    (this.sky.material as Any).fog = false;
-    scene.add(this.sky);
-    scene.add(this.cloudLayer());
-    // The same sky, alone, lights the world as an environment: what the WebGL2 engine draws as its own LUT dome.
-    this.envSky = new SkyMesh();
-    this.envSky.scale.setScalar(1000);
-    (this.envSky as Any).turbidity.value = 2.5;
-    (this.envSky as Any).rayleigh.value = 1.2;
-    this.envScene.add(this.envSky);
 
     this.sunLight = new THREE.DirectionalLight(0xffffff, 3);
     this.sunLight.castShadow = shadow.size > 0;
@@ -162,64 +133,16 @@ export class GpuView {
     this.sunLight.shadow.camera.far = 6000;
     this.sunLight.shadow.bias = -0.00012;
     this.sunLight.shadow.normalBias = 0.35;
+    // Wide enough to soften the edge; the temporal antialiasing averages the filter's noise.
+    this.sunLight.shadow.radius = 2.2;
     if (shadow.size > 0) {
       this.csm = new CSMShadowNode(this.sunLight, { cascades: shadow.cascades, maxFar: shadow.far, mode: "practical", lightMargin: 400 });
       this.csm.fade = true;
       (this.sunLight.shadow as Any).shadowNode = this.csm;
     }
     scene.add(this.sunLight, this.sunLight.target);
-    this.hemi = new THREE.HemisphereLight(0xbfd4ff, 0x6b5a48, 0.9);
-    scene.add(this.hemi);
   }
 
-  /**
-   * After the scene: occlusion from depth and normals (GTAO, at half resolution) and bloom. Tone mapping and the
-   * conversion to sRGB come last, in the pipeline's own output transform.
-   */
-  private buildPipeline(renderer: WebGPURenderer) {
-    const scenePass = pass(this.scene, this.camera);
-    // Normals stay unpacked in the half-float target: GTAO samples them as they are.
-    scenePass.setMRT(mrt({ output, normal: normalView }));
-    const color = scenePass.getTextureNode("output");
-    const depth = scenePass.getTextureNode("depth");
-    const normal = scenePass.getTextureNode("normal");
-    this.aoNode = ao(depth, normal, this.camera);
-    this.aoNode.resolutionScale = 0.5;
-    this.aoNode.radius.value = 1.6;
-    this.aoNode.thickness.value = 2;
-    const occlusion = mix(float(1), this.aoNode.getTextureNode().r, this.aoStrength);
-    this.shaded = vec4(color.rgb.mul(occlusion), color.a);
-    this.depth = depth;
-    this.pipeline = new RenderPipeline(renderer);
-    this.compose(null);
-  }
-
-  private shaded: Any = null;
-  private depth: Any = null;
-
-  /** The output: the shaded scene, through the aerial perspective once there is an environment to take its colour from, then bloom. */
-  private compose(env: THREE.Texture | null) {
-    const pipeline = this.pipeline!;
-    this.env = env;
-    const scene = env ? this.aerialPerspective(this.shaded, this.depth, env) : this.shaded;
-    // Only what is well above white blooms: at a lower threshold the bright sky veiled the whole frame. three's BloomNode
-    // took a dozen passes and a fifth of the processor's time per frame; this is one wide Gaussian at a quarter of the
-    // resolution, two passes, and nothing at all with the setting at zero.
-    if (this.bloomOn) {
-      const bright = max(scene.rgb.sub(this.bloomThreshold), vec3(0));
-      this.bloomNode = gaussianBlur(vec4(bright, 1), null, 6, { resolutionScale: 0.25 });
-      pipeline.outputNode = vec4(scene.rgb.add(this.bloomNode.rgb.mul(this.bloomStrength)), scene.a) as Any;
-    } else {
-      this.bloomNode = null;
-      pipeline.outputNode = scene as Any;
-    }
-    pipeline.needsUpdate = true;
-  }
-
-  private env: THREE.Texture | null = null;
-  private bloomOn = true;
-  private bloomStrength = uniform(0.05);
-  private bloomThreshold = uniform(1.4);
   private frame = 0;
 
   /**
@@ -236,33 +159,6 @@ export class GpuView {
       const every = Math.min(4, 2 ** i);
       if (this.frame % every === i % every) light.shadow.needsUpdate = true;
     });
-  }
-
-  /**
-   * Aerial perspective as in post.ts: the colour of the sky along each line of sight (from the environment, so it warms
-   * towards the sun), a faint Rayleigh veil with distance, and Koschmieder's extinction from the reported visibility,
-   * thinned with height through a 1.6 km layer (160 m in fog).
-   */
-  private aerialPerspective(color: Any, depth: Any, env: THREE.Texture) {
-    // From the depth buffer back to a line of sight and a distance, as post.ts does: the haze costs one pass, not every material.
-    // A full-screen pass has its own camera: the scene camera's matrices come in as uniforms.
-    const view = getViewPosition(screenUV, depth, uniform(this.camera.projectionMatrixInverse));
-    const dist = view.length();
-    const rd = uniform(this.camera.matrixWorld).mul(vec4(view.div(dist), 0)).xyz;
-    const toPoint = rd.mul(dist);
-    // Read at a broad roughness: the haze is the sky's mean colour along that line, not the sun's disc.
-    this.hazeNode = pmremTexture(env, vec3(rd.x, max(rd.y, 0.012), rd.z).normalize(), float(0.18));
-    const haze = this.hazeNode.rgb.mul(0.35);
-    const beta = float(3.912).div(max(this.visibility, 25));
-    const H = select(this.visibility.lessThan(2000), float(160), float(1600));
-    const camY = max(uniform(this.camera.position).y, 0);
-    const dy = toPoint.y;
-    const integ = select(abs(dy).greaterThan(0.5), exp(camY.negate().div(H)).sub(exp(camY.add(dy).negate().div(H))).mul(H).div(dy), exp(camY.negate().div(H)));
-    const fogF = exp(beta.mul(dist).mul(clamp(integ, 0.02, 1)).mul(this.aerial).negate()).oneMinus();
-    const ray = exp(dist.mul(4.5e-5).mul(this.aerial).negate()).oneMinus();
-    const veiled = mix(color.rgb, haze, ray);
-    const hazed = mix(veiled, mix(haze, this.greyLight, this.grey), fogF);
-    return vec4(select(depth.greaterThanEqual(0.99999), color.rgb, hazed), color.a);
   }
 
   /** Every mesh gets its node material: ported keys get their TSL port, the rest a plain stand-in that is listed. */
@@ -289,7 +185,6 @@ export class GpuView {
     if (PORTED[key]) {
       out = PORTED[key]!(this, material);
       this.note(this.report.ported, key);
-      if (out.userData.wall) this.wallMats.push(out);
     } else if ((material as THREE.ShaderMaterial).isShaderMaterial) {
       // Raw GLSL cannot run here: hidden until ported, and listed.
       object.visible = false;
@@ -299,6 +194,7 @@ export class GpuView {
       out = this.standIn(material);
       this.note(this.report.missing, key);
     }
+    if ((out as Any).isMeshStandardNodeMaterial) this.lit.push({ m: out, share: ENV_SHARE[key] ?? 0.6 });
     this.converted.set(material, out);
     return out;
   }
@@ -365,7 +261,7 @@ export class GpuView {
     const grit = b.sample("uNoise", xz.mul(1.9)).a;
     const fine = b.sample("uNoise", xz.mul(5.3)).a;
     const veg = cls.r.max(cls.g);
-    const paved = cls.a;
+    const paved = cls.a.mul(b.value("uUrban"));
     const grassTone = albedo.mul(nB.mul(0.2).add(0.9)).mul(nC.mul(0.4).add(0.8)).mul(grit.mul(0.32).add(0.84)).mul(mix(vec3(1), vec3(0.9, 1.03, 0.82), nA.mul(0.5)));
     const stoneTone = albedo.mul(nB.mul(0.08).add(0.96)).mul(nC.mul(0.14).add(0.93)).mul(fine.mul(0.2).add(0.9));
     const bareTone = albedo.mul(nB.mul(0.12).add(0.94)).mul(nC.mul(0.24).add(0.88)).mul(grit.mul(0.36).add(0.82));
@@ -383,10 +279,29 @@ export class GpuView {
       const slow = texture(layers, r).depth(int(index)).grad(gx.div(wide), gy.div(wide)).b;
       return vec4(a.r, a.g, a.b.add(slow.sub(0.5).mul(0.7)), a.a);
     };
-    const wRoad = smoothstep(0.55, 0.85, paved).mul(veg.oneMinus());
-    const wHard = smoothstep(0.2, 0.4, paved).mul(smoothstep(0.55, 0.85, paved).oneMinus()).mul(veg.oneMinus());
-    const wGreen = veg;
-    const wEarth = max(float(1).sub(smoothstep(0.55, 0.85, paved)).sub(wHard).sub(wGreen), 0);
+    // Streets from the map: near the eye their surfaces replace the plate, which has nothing to say at this scale.
+    const place = b.value("uStreetBox");
+    const from = xz.sub(place.xy).div(max(place.z, 1));
+    const reach = float(1).sub(smoothstep(0.4, 0.49, max(abs(from.x), abs(from.y)))).mul(step(1, place.z)).mul(float(1).sub(smoothstep(60, 105, dist))).mul(b.value("uStreetMix"));
+    const drawn = b.sample("uStreet", from.add(0.5));
+    const road = smoothstep(0.35, 0.65, drawn.r).mul(reach);
+    const walk = max(smoothstep(0.55, 0.75, drawn.b), smoothstep(0.2, 0.36, drawn.b).mul(smoothstep(0.35, 0.65, veg).oneMinus())).mul(reach).mul(smoothstep(0.35, 0.65, drawn.r).oneMinus());
+    const kerb = smoothstep(0.02, 0.4, drawn.r).mul(smoothstep(0.98, 0.6, drawn.r)).mul(smoothstep(0.3, 0.7, drawn.b)).mul(reach);
+    const laid = road.add(walk).min(1);
+    const wRoad = mix(smoothstep(0.55, 0.85, paved).mul(veg.oneMinus()), road, laid);
+    const wHard = mix(smoothstep(0.2, 0.4, paved).mul(smoothstep(0.55, 0.85, paved).oneMinus()).mul(veg.oneMinus()), walk, laid);
+    const wGreen = veg.mul(laid.oneMinus());
+    const wEarth = max(float(1).sub(wRoad).sub(wHard).sub(wGreen), 0).mul(laid.oneMinus());
+    // The plate still sets the tone, read wide so that cars and shadows melt into it.
+    const wide = dot(this.plateAlbedo(xz, float(5)).albedo as Any, vec3(0.3, 0.55, 0.15)) as Any;
+    const worn = nB.mul(0.24).add(nC.mul(0.16)).add(0.8);
+    const tar = vec3(1, 1.01, 1.04).mul(wide.mul(0.34).add(0.032).clamp(0.045, 0.13)).mul(worn);
+    const flag = vec3(1.03, 1, 0.95).mul(wide.mul(0.5).add(0.1).clamp(0.14, 0.34)).mul(worn);
+    const paint = smoothstep(0.3, 0.6, drawn.g).mul(road).mul(smoothstep(0.2, 0.5, grit.mul(0.5).add(nC.mul(0.5))).mul(0.45).add(0.5));
+    color = mix(color, tar, road);
+    color = mix(color, flag, walk);
+    color = mix(color, vec3(0.36, 0.35, 0.33), kerb.mul(0.8));
+    color = mix(color, vec3(0.62, 0.62, 0.59), paint);
     const sum = max(wRoad.add(wHard).add(wEarth).add(wGreen), 0.001);
     const mat = layer(0, GROUND_LAYERS[0]!.tile).mul(wRoad).add(layer(1, GROUND_LAYERS[1]!.tile).mul(wHard)).add(layer(2, GROUND_LAYERS[2]!.tile).mul(wEarth)).add(layer(3, GROUND_LAYERS[3]!.tile).mul(wGreen)).div(sum);
     const ground = mix(vec4(0.5, 0.5, 0.5, 0.9), mat, close);
@@ -401,13 +316,17 @@ export class GpuView {
     const rough = mix(mix(mix(float(0.92), float(0.78), paved), float(0.98), veg), ground.a, close);
     m.roughnessNode = select(water, float(0.07), rough) as Any;
 
+    // The kerb's face: the ground leans towards the carriageway where the mask passes from one to the other.
+    const texel = float(1 / 2048);
+    const slope = vec2(b.sample("uStreet", from.add(0.5).add(vec2(texel, 0))).r.sub(b.sample("uStreet", from.add(0.5).sub(vec2(texel, 0))).r), b.sample("uStreet", from.add(0.5).add(vec2(0, texel))).r.sub(b.sample("uStreet", from.add(0.5).sub(vec2(0, texel))).r));
+    const rise = vec3(slope.x, 0, slope.y).negate().mul(kerb).mul(1.6);
     // Bumps: two octaves of noise within 240 m, the layer's own slope within 70 m; water gets two drifting ripple layers.
     const height = (p: Any) => b.sample("uNoise", p.mul(0.083)).b.add(b.sample("uNoise", p.mul(0.4)).b.mul(0.5));
     const h0 = height(xz);
     const hx = height(xz.add(vec2(0.225, 0)));
     const hz = height(xz.add(vec2(0, 0.225)));
     const amp = mix(float(0.5), float(0.1), smoothstep(0, 0.6, paved)).mul(near).mul(close.mul(0.8).oneMinus());
-    const bump = vec3(hx.sub(h0), 0, hz.sub(h0)).mul(amp.mul(4)).add(vec3(ground.r.sub(0.5), 0, ground.g.sub(0.5)).mul(close.mul(2)));
+    const bump = vec3(hx.sub(h0), 0, hz.sub(h0)).mul(amp.mul(4)).mul(laid.mul(0.85).oneMinus()).add(vec3(ground.r.sub(0.5), 0, ground.g.sub(0.5)).mul(close.mul(2))).add(rise);
     const t = b.value("uTime").mul(0.35);
     const wa = vec2(b.sample("uNoise", xz.mul(0.07).add(vec2(t.mul(0.08), t.mul(0.05)))).a, b.sample("uNoise", xz.mul(0.07).add(vec2(t.mul(-0.06), t.mul(0.09)))).a).sub(0.5);
     const wb = vec2(b.sample("uNoise", xz.mul(0.31).add(vec2(t.mul(0.2), t.mul(-0.1)))).b, b.sample("uNoise", xz.mul(0.31).sub(vec2(t.mul(0.15), t.mul(0.19)))).b).sub(0.5);
@@ -425,9 +344,39 @@ export class GpuView {
       const { albedo } = this.plateAlbedo(positionWorld.xz.add(b.value("uLean").mul(above)), float(0));
       const d = cameraPosition.sub(positionWorld).length();
       const n = b.sample("uNoise", positionWorld.xz.mul(0.47)).a;
-      return buildingLayers(this, albedo.mul(mix(float(1), n.mul(0.3).add(0.85), float(1).sub(smoothstep(15, 120, d)).mul(b.value("uDetail")))));
+      const { tone } = this.tiles(d);
+      return buildingLayers(this, albedo.mul(mix(float(1), n.mul(0.3).add(0.85), float(1).sub(smoothstep(15, 120, d)).mul(b.value("uDetail")))).mul(tone) as Any);
     })();
+    m.normalNode = Fn(() => {
+      const { lean } = this.tiles(cameraPosition.sub(positionWorld).length());
+      return normalView.add(cameraViewMatrix.mul(vec4(lean, 0)).xyz).normalize();
+    })() as Any;
     return weatherize(this, m);
+  }
+
+  /**
+   * Courses of tiles on pitched roofs, gravel on flat ones, near the eye only: invented, like the grain of the ground, and
+   * laid under the plate's own colour. The courses follow the pitch, read from the normal.
+   */
+  private tiles(distance: Any) {
+    const N: Any = normalWorldGeometry;
+    const pitched = float(1).sub(smoothstep(0.95, 0.985, N.y));
+    const flat = max(vec2(N.x, N.z).length(), 0.001);
+    const down: Any = vec3(N.x.div(flat), 0, N.z.div(flat));
+    const across: Any = vec3(down.z.negate(), 0, down.x);
+    // Metres down the slope, from the height, and along the eave.
+    const v = positionWorld.y.negate().div(flat).div(0.34);
+    const row = v.floor();
+    const u = dot(positionWorld, across).div(0.24).add(row.mod(2).mul(0.5));
+    const fv = v.fract();
+    const fu = u.fract();
+    const each = this.bridge.sample("uNoise", vec2(u.floor().mul(0.137), row.mul(0.071))).a;
+    const near = float(1).sub(smoothstep(14, 62, distance)).mul(this.bridge.value("uDetail")).mul(this.bridge.value("uProv").oneMinus());
+    const lap = smoothstep(0.78, 1, fv);
+    const groove = smoothstep(0.38, 0.5, abs(fu.sub(0.5)));
+    const tone = mix(float(1), each.mul(0.42).add(0.8).mul(lap.mul(0.42).oneMinus()).mul(groove.mul(0.25).oneMinus()), near.mul(pitched));
+    const lean = across.mul(fu.sub(0.5).mul(0.9)).add(down.mul(fv.sub(0.5).mul(-0.28))).mul(near.mul(pitched));
+    return { tone, lean };
   }
 
   setShadow(size: number, far: number) {
@@ -438,133 +387,55 @@ export class GpuView {
   setSize(w: number, h: number) {
     this.size = { w, h };
     this.renderer?.setSize(w, h, false);
+    this.sky.setSize(w, h);
   }
 
-  /**
-   * The cloud layer: a sheet 2,800 m above the ground, drawn from the same noise as the clouds' shadows on the ground
-   * (cloudShade), so every cloud overhead casts the shadow you see. Painted on a dome around the camera, inside its far
-   * plane: each direction is followed up to the sheet, where the cloud is read. Flat, not the WebGL2 engine's ray-marched
-   * volume: no thickness, no light through the edges.
-   */
-  private cloudLayer() {
-    const b = this.bridge;
-    const m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.BackSide });
-    const dir = positionWorld.sub(cameraPosition).normalize();
-    const above = this.cloudTop.sub(cameraPosition.y).max(50);
-    const reach = above.div(dir.y.max(0.01));
-    const hit = cameraPosition.xz.add(dir.xz.mul(reach));
-    const q = hit.mul(0.000055).add(b.value("uCloudOff"));
-    const cover = b.value("uCloud");
-    const density = cloudDensity(this, q).mul(smoothstep(0, 0.25, cover));
-    // Thinner towards the horizon, where the sheet is far away, and nothing below it.
-    const far = float(1).sub(smoothstep(18000, 45000, reach)).mul(smoothstep(0.005, 0.04, dir.y));
-    m.colorNode = mix(vec3(1, 0.985, 0.96), vec3(0.6, 0.63, 0.68), density.mul(0.8)).mul(this.cloudLight) as Any;
-    m.opacityNode = density.mul(0.95).mul(far).mul(step(0.015, cover)) as Any;
-    (m as Any).fog = false;
-    this.clouds = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), m);
-    this.clouds.frustumCulled = false;
-    this.clouds.renderOrder = 5;
-    return this.clouds;
-  }
-
-  /**
-   * Walls take half as much again of the sky's light as the rest: vertical, they see the bright horizon and the ground's
-   * bounce, which the environment gives them too little of. In a London street the median facade went from 106 to 122
-   * (WebGL2 118); over four views the average gap stayed within a few levels.
-   */
-  private wallLight() {
-    const env = this.envTarget?.texture ?? null;
-    for (const m of this.wallMats) {
-      if (m.envMap !== env) {
-        m.envMap = env;
-        m.needsUpdate = true;
-      }
-      m.envMapIntensity = this.scene.environmentIntensity * 1.5;
-    }
-  }
-
-  /** The sky's light on things that are not lit by the sun: rain streaks, snowflakes. */
-  get skyLight() {
-    return this.greyLight.value as THREE.Color;
-  }
-
-  /** Where the clouds' sheet sits: 2,800 m above this height, as cloudShade assumes. */
+  /** The clouds' slab stands above this height, as cloudShade assumes. */
   setCloudBase(y: number) {
     this.cloudBase = y;
   }
 
-  /** Sun, sky, haze and exposure for one frame, then the scene through the pipeline. */
+  setClouds(level: number) {
+    this.sky.setQuality(level);
+  }
+
+  /** The sky's light on things that are not lit by the sun: rain streaks, snowflakes. */
+  get skyLight() {
+    return this.sky.ambientColor;
+  }
+
   /**
-   * `light` is where the direct light comes from, the moon at night; `skySun` is the sun itself, which the sky and the
-   * environment follow. Drawing the sky with the moon as its sun put a daylight sky over the night, and with the night's
-   * exposure the whole scene went white.
+   * One frame. `light` is where the direct light comes from, the moon at night; `w.sun` is the sun itself, which the sky
+   * and the environment follow. Sun, sky and materials' shares are the WebGL2 engine's own numbers: both draw one world.
    */
-  render(light: THREE.Vector3, intensity: number, exposure: number, look: { ao: number; bloom: number; visibility: number; aerial: number } = { ao: 0.8, bloom: 0.45, visibility: 30000, aerial: 1 }, skySun: THREE.Vector3 = light) {
-    const sun = skySun;
+  render(light: THREE.Vector3, intensity: number, w: { sun: THREE.Vector3; moon: THREE.Vector3; turbidity: number; fogGrey: number; lightning: number; sidereal: number }, look: Omit<FrameLook, "sun" | "sunColor" | "cloud" | "fogLight" | "lightning">) {
+    const renderer = this.renderer;
+    if (!renderer || !this.post) return;
     this.bridge.sync();
-    (this.sky as Any).sunPosition.value.copy(sun);
-    const up = Math.max(0, sun.y);
-    // A cheap stand-in for the sky model's colours until the atmosphere is ported: warmer and dimmer near the horizon.
-    this.sunColor.setRGB(1, 0.72 + 0.26 * Math.min(1, up * 3), 0.5 + 0.45 * Math.min(1, up * 2.5));
-    // Moonlight is cold and white, not the setting sun's orange.
-    this.sunLight.color.copy(light === skySun ? this.sunColor : MOONLIGHT);
+    const cloud = U.uCloud.value as number;
+    this.camera.updateMatrixWorld();
+    const fresh = this.sky.update(renderer, { ...w, cloud, base: this.cloudBase });
+    if (fresh) this.scene.environment = this.sky.env!.texture;
+    const night = light !== w.sun;
+    this.sunLight.color.copy(night ? MOONLIGHT : this.sky.sunColor);
     this.sunLight.intensity = intensity;
-    // Lit from above by the sun and from all round by the sky; under the AgX tone mapping as everything else.
-    this.cloudLight.value.copy(this.sunColor).multiplyScalar(0.35 + 0.6 * Math.min(1, up * 3)).lerp(this.greyLight.value, 0.3);
-    this.clouds?.position.copy(this.camera.position);
-    this.clouds?.scale.setScalar(this.camera.far * 0.9);
-    this.cloudTop.value = this.cloudBase + 2800;
-    this.sunLight.position.copy(this.camera.position).addScaledVector(light, 1500);
+    this.sunLight.position.copy(this.camera.position).addScaledVector(new THREE.Vector3(light.x, Math.max(light.y, 0.03), light.z).normalize(), 1500);
     this.sunLight.target.position.copy(this.camera.position);
     this.sunLight.target.updateMatrixWorld();
-    const renderer = this.renderer;
-    if (!renderer) return;
-    // Tuned by eye against the WebGL2 engine on the Zurich test box: three's sky and AgX sit brighter than the own chain.
-    renderer.toneMappingExposure = exposure * 0.6;
-    // The sky's fill light, dimmer under thick cloud (puddles then reflect a dull grey). Matched to the WebGL2 engine by the
-    // brightness of the city on four boxes (Paris and Zurich from the drone, Lyon and London from the street): at 0.35 the
-    // median sat 15 to 60 levels darker and facades in shade stood near black; now within about 15 either way.
-    this.scene.environmentIntensity = 0.6 * (1 - 0.55 * (U.uCloud.value as number));
-    this.wallLight();
-    this.visibility.value = look.visibility;
-    this.aerial.value = look.aerial;
-    this.grey.value = look.visibility < 12000 ? 1 : THREE.MathUtils.smoothstep(25000 - look.visibility, 8000, 24000);
-    this.greyLight.value.setRGB(0.55 + 0.25 * up, 0.58 + 0.24 * up, 0.64 + 0.2 * up);
-    // GTAO keeps a fixed radius where the WebGL2 engine's widens and fades with distance: three quarters of the setting.
-    this.aoStrength.value = look.ao * 0.75;
-    const wantBloom = look.bloom > 0.01;
-    if (wantBloom !== this.bloomOn && this.pipeline) {
-      this.bloomOn = wantBloom;
-      this.compose(this.env);
+    // More than the WebGL2 engine's 1.25: that one adds shadowless light of its own, here shade is lit by the sky alone.
+    const level = 1.9 + 0.35 * cloud;
+    this.scene.environmentIntensity = level;
+    const env = this.sky.env?.texture ?? null;
+    for (const { m, share } of this.lit) {
+      if (m.envMap !== env) {
+        const first = !m.envMap;
+        m.envMap = env;
+        if (first) m.needsUpdate = true;
+      }
+      m.envMapIntensity = level * share;
     }
-    this.bloomStrength.value = look.bloom * 0.5;
     this.staggerCascades();
-    // Cloud whitens and dims the sky, and the sky as an environment too: an overcast day does not reflect blue in the puddles.
-    const cloud = U.uCloud.value as number;
-    for (const sky of [this.sky, this.envSky]) {
-      if (!sky) continue;
-      (sky as Any).turbidity.value = 2.5 + 7.5 * cloud;
-      (sky as Any).rayleigh.value = 1.2 * (1 - 0.65 * cloud);
-    }
-    // The environment follows the sun, re-baked when it has moved half a degree or the cloud cover has changed.
-    if (this.pmrem && this.envSky && (this.envSun.angleTo(sun) > 0.009 || Math.abs(cloud - this.envCloud) > 0.05)) {
-      this.envCloud = cloud;
-      this.envSun.copy(sun);
-      (this.envSky as Any).sunPosition.value.copy(sun);
-      this.envTarget?.dispose();
-      this.envTarget = this.pmrem.fromScene(this.envScene) as unknown as THREE.WebGLRenderTarget;
-      this.scene.environment = this.envTarget.texture;
-      if (this.hazeNode) this.hazeNode.value = this.envTarget.texture;
-      else this.compose(this.envTarget.texture);
-    }
-    // The sky's light fades with the sun: at night it was the same as at noon, and the night's exposure lit the town up.
-    const day = THREE.MathUtils.smoothstep(skySun.y, -0.12, 0.08);
-    const moonUp = light === skySun ? 0 : Math.max(0, light.y);
-    // At night: a floor of starlight and town glow, more as the moon rises. Matched to the WebGL2 engine's night on Zurich
-    // at 8 pm and at midnight (median brightness 36 and 69 against 37 and 72).
-    this.hemi.intensity = 0.2 * (day + (1 - day) * (0.3 + 0.6 * moonUp));
-    if (this.pipeline) this.pipeline.render();
-    else renderer.render(this.scene, this.camera);
+    this.post.render({ ...look, sun: w.sun, sunColor: this.sky.sunColor, cloud, lightning: w.lightning, fogLight: this.sky.ambientColor.clone().multiplyScalar(0.855) });
   }
 
   info() {
@@ -573,6 +444,10 @@ export class GpuView {
   }
 
   dispose() {
+    this.sky.dispose();
     this.renderer?.dispose();
   }
 }
+
+/** A frame that can be read back: headless browsers draw WebGPU but do not present the canvas (tests, exports). */
+export const testTarget = (w: number, h: number) => new THREE.RenderTarget(w, h, { type: THREE.UnsignedByteType, depthBuffer: false });

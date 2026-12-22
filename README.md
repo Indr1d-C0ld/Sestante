@@ -2,9 +2,9 @@
 
 [![Licenza: GPL v3](https://img.shields.io/badge/licenza-GPLv3-blue.svg)](LICENSE)
 ![Node 24 o più recente](https://img.shields.io/badge/node-24-339933?logo=node.js&logoColor=white)
-![three.js](https://img.shields.io/badge/three.js-r187-black?logo=three.js)
+![three.js](https://img.shields.io/badge/three.js-r188-black?logo=three.js)
 ![WebGL2](https://img.shields.io/badge/WebGL-2-990000?logo=webgl&logoColor=white)
-![Test](https://img.shields.io/badge/test-129-success)
+![Test](https://img.shields.io/badge/test-133-success)
 
 Scegli un riquadro di Terra. Sestante ne legge la ripresa satellitare, la ricostruisce in 3D e ti ci fa camminare dentro in prima persona, con la borsa di strumenti di un ricercatore sul campo e un registro che si scrive da solo.
 
@@ -34,6 +34,8 @@ Non è un visore di mappe: è un banco di lavoro. Ogni altezza dichiara da dove 
 
 | | |
 | --- | --- |
+| ![Il campo](docs/screenshots/campo.jpg) **Il campo.** Il quadrante: bussola col sole e la luna, mappa che gira con lo sguardo, scheda dell'oggetto inquadrato con la fonte della sua altezza. | ![In strada](docs/screenshots/strada.jpg) **In strada.** Parigi verso sera: corsie e strisce sulla carreggiata, alberi, foschia verso il sole. |
+| ![Tetti](docs/screenshots/tetti.jpg) **Dal drone.** Lione: tetti col colore della ripresa, finestre in rilievo, tegole vicino all'occhio. | ![Notte](docs/screenshots/notte.jpg) **Di notte.** Parigi: lampioni, finestre accese, stelle e luna alla loro posizione. |
 | ![Atlante](docs/screenshots/atlante.jpg) **Atlante.** Un luogo, un punto in qualunque formato o un link di mappa diventano il riquadro. | ![Studio](docs/screenshots/studio.jpg) **Studio.** La lastra con i metadati veri dello scatto e tutte le riprese distinte di quel punto. |
 | ![Alter-ego](docs/screenshots/alterego.jpg) **Alter-ego.** Il tuo corpo in misure reali, come metro per la scala di ciò che hai davanti. | ![Volumetro](docs/screenshots/volumetro.jpg) **Volumetro.** La piramide di Cheope: 2,42 milioni di m³ con il loro intervallo, contro 2,45 geometrici. |
 | ![LiDAR](docs/screenshots/lidar.jpg) **LiDAR nazionale.** Stonehenge nel rilievo locale: il fossato e i tumuli che sulla foto si vedono appena. | ![Vie antiche](docs/screenshots/vie.jpg) **Vie antiche.** Il Gran San Bernardo: due vie di minor fatica e il corridoio delle alternative. |
@@ -68,7 +70,7 @@ Poi apri http://localhost:4173. Senza chiavi funziona già tutto ciò che usa fo
 | --- | --- |
 | `npm start` | Server di produzione sulla porta 4173, con la build in `dist/` |
 | `npm run dev` | Sviluppo con Vite e ricarica a caldo (usa anche la porta successiva) |
-| `npm test` | I 129 test, su scene sintetiche di cui si conosce la verità |
+| `npm test` | I 133 test, su scene sintetiche di cui si conosce la verità |
 | `npm run typecheck` | Controllo dei tipi |
 
 Variabili d'ambiente: `PORT` per la porta, `SESTANTE_DATA` per la cartella dei dati (predefinita `data/` nel progetto). Il server ascolta solo su `127.0.0.1`.
@@ -80,42 +82,30 @@ Il campo ha due motori. La scelta predefinita è **Automatico**: il motore WebGP
 - **Firefox:** WebGPU è spento per impostazione predefinita. Si accende in `about:config` con `dom.webgpu.enabled` a `true`; così Firefox ESR 153 su Linux disegna il motore sulla scheda grafica (provato su una RTX 3060 col driver NVIDIA).
 - **Chromium:** va avviato con `--enable-unsafe-webgpu --enable-features=Vulkan,WebGPU`.
 
-Cosa è portato: terreno, tetti e campo lontano leggono la ripresa come nel motore WebGL2, e da vicino il suolo ha la sua grana (asfalto, lastre, terra, prato) e le sue piccole asperità; i muri hanno le stesse cinque facciate con finestre e luci di notte; le chiome hanno foglie e ondeggiano nel vento, i tronchi hanno corteccia; l'erba prende il colore del prato sottostante e si piega; l'acqua si muove; muretti, ringhiere, strade e arredi ci sono. Il sole getta ombre a cascata, il cielo fisico di three.js illumina la scena anche come ambiente, e dopo la scena vengono occlusione ambientale (GTAO), bagliore e la prospettiva aerea del motore WebGL2: il colore del cielo lungo ogni linea di vista, che si scalda verso il sole, e l'estinzione dalla visibilità riportata, assottigliata con la quota.
+**Cosa disegna.** Il motore WebGPU è quello su cui si concentra la grafica:
 
-Anche gli strumenti di ricerca che colorano il mondo funzionano: i colori della provenienza delle altezze, la foto proiettata dal punto in cui è stata scattata e la lastra d'acqua dell'allagamento. Portando la proiezione è emerso un difetto: le texture non ancora arrivate (la foto, la seconda ripresa del viaggio nel tempo, il velo) condividevano un unico segnaposto, e lo shader le fondeva in un solo collegamento, così la foto arrivata dopo non si vedeva. Ora ognuna ha il suo.
+- **Cielo.** Diffusione atmosferica fisica, nuvole volumetriche fra 1.500 e 2.900 m, stelle, luna e chiarore notturno. Lo stesso cielo illumina la scena e si riflette in vetri, acqua e pozzanghere.
+- **Facciate in rilievo.** Finestre incassate nel muro con spallette, davanzali, telai e stanze dietro il vetro, persiane, ringhiere, portoni, negozi al piano terra, cornici marcapiano; poi facciate continue in vetro, capannoni grecati e pietra ad archi profondi. Il rilievo è calcolato nello shader, senza triangoli in più. Ogni lato di un edificio contiene un numero intero di campate.
+- **Suolo e strade.** Asfalto, lastre, terra e prato da vicino; corsie, strisce pedonali e marciapiedi entro circa 110 m.
+- **Vegetazione.** Chiome fatte di rami con foglie che ondeggiano, e chiome lontane con la stessa sagoma di quelle vicine.
+- **Luce e immagine.** Ombre a cascata, occlusione ambientale (GTAO), foschia che si scalda verso il sole, raggi di luce, antialiasing temporale, nitidezza, bagliore, adattamento dell'occhio. In **Regola** si scelgono la curva tonale (AgX, ACES, neutra) e la resa: naturale, vivida, cinema o analitica.
+- **Tempo e ricerca.** Pioggia, pozzanghere, neve, ombre delle nuvole; colori della provenienza, foto proiettata, allagamento, falso colore.
 
-Anche il tempo c'è. La pioggia bagna e scurisce ciò che guarda in alto e forma pozzanghere, la neve si posa su ciò che è abbastanza piano, e le ombre delle nuvole attenuano il sole. Strisce di pioggia e fiocchi di neve cadono in una scatola che segue l'occhio, come nel motore WebGL2. Le nuvole sono uno strato a 2.800 m, dipinto su una cupola attorno alla camera e letto dallo stesso campo che dà le loro ombre al suolo, e il cielo si vela e si spegne con la copertura, riflessi nelle pozzanghere compresi.
+**Cosa è inventato.** Dal satellite una facciata non si vede. Finestre, persiane, balconi, negozi, portoni, tegole, disegno delle chiome e grana del suolo sono invenzioni plausibili, uguali a ogni visita ma non osservate. Lo sono anche corsie, strisce e marciapiedi, a meno che i tag di OSM non li dichiarino. Restano fuori dalle misure, e la vista della provenienza (nel laboratorio) copre facciate e tegole con il colore della fonte dell'altezza. Lastre e marciapiedi presunti compaiono solo dove la densità di edifici è quella di un abitato.
 
-Le differenze sono dichiarate. Le nuvole sono piatte, non il volume ricostruito passo per passo del motore WebGL2, quindi non hanno spessore né luce che filtra dai bordi; in compenso coincidono con le loro ombre, mentre nel motore WebGL2 forma e ombre vengono da due campi diversi. Le gocce cadono tutte alla stessa velocità: nell'originale ognuna ha la sua, da 0,8 a 1,2 volte, ma in TSL ogni fattore per goccia applicato al tempo spingeva le gocce fuori dalla scatola, e la causa non è stata trovata.
+**Errori trovati rifacendo la grafica**, corretti in entrambi i motori dove riguardavano entrambi:
 
-Differenze ancora visibili: il chiarore verso il sole è più debole, perché il cielo di three.js è meno caldo di quello proprio, e il prato da vicino è più chiaro e meno verde. La scheda del motore elenca cosa è portato e cosa no. L'aspetto è stato tarato a occhio contro il motore WebGL2 sul riquadro di Zurigo.
+- I triangoli di tutti i muri erano orientati al contrario: la facciata vicina veniva scartata e si vedeva l'interno di quella opposta. Ora un test controlla l'orientamento di muri e tetti.
+- Il primo fotogramma poteva avere una durata negativa: all'ingresso compariva un lampo e l'orologio tornava indietro.
+- Erba e foglie viste da dietro erano illuminate da sotto.
+- Una spiaggia disabitata riceveva lastre e asfalto, perché il suo grigio sembrava pavimentato.
+- Dalla versione 2.5.0 il motore WebGPU era il predefinito, ma non aveva antialiasing, stelle, luna e luce dei lampioni a terra, e ignorava curva tonale, saturazione, vignettatura e grana. La documentazione non lo diceva. Ora ci sono.
 
-**Prestazioni.** Il motore WebGPU è limitato dal processore, non dalla scheda: three.js spende di più per ogni disegno su WebGPU. Il profilo del processore indicava un terzo del tempo alle ombre a cascata e un quinto al bagliore di three.js, una dozzina di passaggi di sfocatura. Per questo:
+**Differenze che restano dal motore WebGL2.** Quel motore conserva le facciate piatte e non ha corsie, tegole, raggi e rese. Nel motore WebGPU le gocce di pioggia cadono tutte alla stessa velocità, mentre nell'altro ognuna ha la sua: in TSL ogni fattore per goccia le spingeva fuori dalla scatola, e la causa non è stata trovata.
 
-- la cascata d'ombra vicina si ridisegna a ogni fotogramma, la seconda ogni due e la terza ogni quattro; in volo non si nota;
-- il bagliore è una sola sfocatura larga a un quarto della risoluzione, e con l'impostazione a zero non viene eseguito;
-- gli edifici sono un unico blocco invece di uno per ogni quadrato di 260 m: da 71 a 47 oggetti da disegnare.
+**Prestazioni.** Su una RTX 3060 a 1920×1080, senza risoluzione dinamica, la scheda impiega circa 8 ms per fotogramma a Parigi e Lione e 10 ms a Roma, che ha 2.240 alberi; il fotogramma intero di Roma dura 12,4 ms, contro 7,7 ms col motore WebGL2, che disegna molto meno. Le voci più care sono l'occlusione ambientale (circa 2,4 ms prima di dimezzarne i campioni) e le nuvole (0,8 ms). Sono letture prese mentre la macchina compilava altro, quindi vanno lette come limiti superiori: sotto carico pieno la stessa scena di Roma è arrivata a 60 ms, e la misura a macchina libera, coi motori alternati, è da rifare. Se il fotogramma si allunga, la risoluzione dinamica lo accorcia.
 
-Su una RTX 3060, a 1400×820, con la versione installata e senza il limite dello schermo, nelle stesse condizioni, un fotogramma di Zurigo dura 2,2 ms col motore WebGL2. Col motore WebGPU dura 3,4 ms (prima di queste modifiche 5,25). Il divario è sceso da 2,4 a circa 1,5 volte. I valori assoluti cambiano col carico della macchina, quindi vanno confrontati solo dentro la stessa serie.
-
-Con tutto portato, tempo atmosferico compreso, la misura è stata ripetuta su quattro città (Zurigo, Parigi, Londra, Lione), dal drone e dalla strada, in due serie con i motori alternati. Durata mediana di un fotogramma: 3,4 ms col motore WebGL2, 4,3 ms col motore WebGPU, 1,26 volte tanto (da 1,19 a Zurigo e Londra a 1,34 a Lione). Le schermate mostravano invece una differenza che contava: nel motore WebGPU la città era molto più scura, con le facciate in ombra quasi nere viste dal drone. La luce diffusa del cielo era tarata a occhio sul solo riquadro di Zurigo. Ora è tarata sulla luminosità della città in quattro viste, Parigi e Zurigo dal drone, Lione e Londra dalla strada: ambiente da 0,35 a 0,6, luce del cielo da 0,08 a 0,2, occlusione ambientale ai tre quarti dell'impostazione, perché quella di WebGPU ha un raggio fisso mentre quella del motore WebGL2 si allarga e si attenua con la distanza.
-
-Le pareti ricevono poi una volta e mezza la luce del cielo del resto, perché da verticali vedono l'orizzonte chiaro e il riflesso del suolo.
-
-| Vista | WebGL2 | WebGPU, prima | WebGPU, ora |
-| --- | --- | --- | --- |
-| Parigi, drone | 102 | 57 | 92 |
-| Zurigo, drone | 115 | 96 | 127 |
-| Lione, strada | 114 | 79 | 117 |
-| Londra, strada | 118 | 58 | 122 |
-| Zurigo, ore 20 | 37 | 53 | 36 |
-| Zurigo, mezzanotte | 72 | 74 | 69 |
-
-I valori sono la mediana della luminosità dell'immagine sulla città, da 0 a 255. Una prova che aggiungeva all'ambiente il riflesso del suolo, pensando che il cielo di three.js fosse nero sotto l'orizzonte, ha scurito tutto ed è stata tolta.
-
-La stessa verifica ha trovato un difetto più grave: di notte il motore WebGPU disegnava il cielo con la luna al posto del sole, cioè un cielo di giorno, e con l'esposizione della notte la scena diventava bianca. Ora il cielo segue sempre il sole, e la luna dà soltanto la sua luce, fredda. La luce del cielo, che era la stessa a mezzogiorno e a mezzanotte, ora cala col sole e risale con la luna.
-
-Restano differenze minori: le ombre più profonde di una via sono ancora più scure, le finestre accese di notte sono punti netti invece che aloni caldi sulle facciate, e il motore è 1,26 volte più lento, ma a 4,3 ms per fotogramma. Con queste differenze il motore WebGPU è diventato quello predefinito dove il browser lo offre.
+Per contenere il costo, la cascata d'ombra vicina si ridisegna a ogni fotogramma, la seconda ogni due e la terza ogni quattro; gli edifici sono un unico blocco; nuvole, raggi e bagliore non vengono eseguiti quando la loro impostazione è a zero.
 
 ### Segmentazione con rete neurale, facoltativa
 
@@ -483,6 +473,7 @@ Ogni numero dichiara la sua fonte. La scheda di un edificio dice se l'altezza è
 | --- | --- |
 | Colore del suolo e dei tetti | La lastra stessa, con le ombre incise rimosse per lasciar posto a quelle vere. Dove gli edifici noti devono gettare ombra con quel sole, basta che il suolo sia scuro rispetto a quello al sole: così si riconoscono anche le ombre più larghe dei loro dintorni |
 | Grana del suolo da vicino | Inventata, e dichiarata tale: entro 70 m asfalto sulle strade, lastre sul resto del suolo duro, terra, fondo erboso. La classe viene dalla lastra, la grana no. Sotto i piedi il colore della lastra è ammorbidito, perché un pixel di 30 cm a un metro di distanza è una macchia. Il cursore "Dettaglio ravvicinato del suolo" a zero restituisce la lastra nuda |
+| Facciate, tegole, corsie, marciapiedi | Inventati o presunti, e dichiarati tali. Il genere di facciata segue il tipo di edificio della mappa, corsie e strisce il tipo di strada; aperture, negozi e balconi sono scelti in modo stabile per ogni edificio, senza guardare se lì c'è davvero un negozio. Vedi [Motore WebGPU](#motore-webgpu) |
 | Rilievo | Terrarium (SRTM e altri), Copernicus GLO-30 o NASADEM, a scelta nelle impostazioni; lisciato di più dove è costruito, perché entrambi misurano anche i tetti |
 | Edifici | OSM: sagome, cortili, parti, forme del tetto, materiali. Co-registrati sulla lastra |
 | Sole dello scatto | Direzione delle ombre attorno agli edifici più data di acquisizione: ne esce l'istante dello scatto. Se almeno dieci edifici di altezza nota indicano un sole lontano più di 24° da quello della data, la data è messa in dubbio e vale il sole letto dagli edifici |
@@ -713,7 +704,7 @@ docs/         schermate
 data/         cache, indagini, scarichi, cestino e modelli (creata al primo avvio, non versionata)
 ```
 
-Tecnologie: Node con TypeScript nativo e `node:sqlite` sul server; React 19, MapLibre e Vite nell'Atlante; un motore proprio su three.js r187 e WebGL2 sul campo, con ombre a cascate, cielo e nuvole volumetriche, post-processing e collisioni; `three-gpu-pathtracer` per lo studio della luce; `geotiff`, `h5wasm` e `sharp` per i dati; `proj4` per le proiezioni nazionali; `onnxruntime-node`, facoltativo, per la rete di segmentazione.
+Tecnologie: Node con TypeScript nativo e `node:sqlite` sul server; React 19, MapLibre e Vite nell'Atlante; un motore proprio su three.js r188 sul campo, in due versioni (WebGPU e WebGL2), con ombre a cascate, cielo e nuvole volumetriche, facciate in rilievo, post-processing e collisioni; `three-gpu-pathtracer` per lo studio della luce; `geotiff`, `h5wasm` e `sharp` per i dati; `proj4` per le proiezioni nazionali; `onnxruntime-node`, facoltativo, per la rete di segmentazione.
 
 ## Limiti noti
 

@@ -17,6 +17,7 @@ import type { Settings } from "./settings.ts";
 import { buildFigure, poseFigure, type AltEgo, type Figure } from "./avatar.ts";
 import { SimClock, WeatherModel } from "./sim.ts";
 import { Sky } from "./sky.ts";
+import { Streets } from "./streets.ts";
 import { buildFarField, buildTerrain } from "./terrain.ts";
 import { GpuView } from "./gpu.ts";
 
@@ -88,6 +89,9 @@ export function wantsGpu(settings: Settings) {
   if (settings.engine === "auto") return gpuHere === true;
   return settings.engine === "webgpu";
 }
+
+/** Mapped buildings per square kilometre above which a street is taken to have pavements. */
+const URBAN = 250;
 
 export class Engine {
   /** The WebGL2 renderer, or null when the field runs on the WebGPU engine. */
@@ -372,6 +376,12 @@ export class Engine {
     this.world.add(ribbons.mesh);
     this.query.decks = ribbons.decks;
 
+    this.streets?.dispose();
+    const km2 = (data.projection.halfX * data.projection.halfZ * 4) / 1e6;
+    const perKm2 = data.buildings.length / km2;
+    U.uUrban.value = THREE.MathUtils.smoothstep(perKm2, 5, 60);
+    this.streets = this.gpu ? new Streets(data.highways, data.props, perKm2 > URBAN) : null;
+
     const props = buildProps(data.props, this.heightAt, csm);
     this.propGroup = props.group;
     this.placedProps = props.placed;
@@ -381,6 +391,8 @@ export class Engine {
     this.world.add(this.forest.group, this.meadow.mesh);
     this.query.setTrees(this.plate.trees);
   }
+
+  private streets: Streets | null = null;
 
   /** Current building meshes for export: walls and roofs apart, since they carry different materials. */
   buildingMeshes() {
@@ -755,7 +767,8 @@ export class Engine {
     const frame = (now: number) => {
       if (!this.running) return;
       this.rafId = requestAnimationFrame(frame);
-      const dt = Math.min(0.1, (now - this.lastTime) / 1000);
+      // The frame's stamp can precede the start by as long as a load took: unclamped, time ran backwards, with a flash of lightning.
+      const dt = Math.max(0, Math.min(0.1, (now - this.lastTime) / 1000));
       this.lastTime = now;
       this.update(dt);
       this.render();
@@ -777,6 +790,7 @@ export class Engine {
     window.removeEventListener("resize", this.onResize);
     window.removeEventListener("blur", this.onBlur);
     this.audio.dispose();
+    this.streets?.dispose();
     this.gl?.dispose();
     this.gl?.forceContextLoss();
     this.gpu?.dispose();
@@ -811,6 +825,8 @@ export class Engine {
     U.uSnow.value = THREE.MathUtils.clamp(U.uSnow.value, 0, 1);
 
     U.uCloud.value = w.cloud;
+    U.uStreetMix.value = this.settings.streets ? 1 : 0;
+    this.streets?.update(this.pos.x, this.pos.z);
     const dirRad = ((w.windDir + 180) * Math.PI) / 180;
     const wx = Math.sin(dirRad) * w.wind;
     const wz = -Math.cos(dirRad) * w.wind;
@@ -1398,12 +1414,7 @@ export class Engine {
     const light = this.sky.ambientColor.clone().multiplyScalar(0.95);
     this.precip.update(camera, w.rain, w.snow, U.uWindVec.value.clone().multiplyScalar(w.wind), light);
 
-    // Eyes adapt: night needs far more gain than a clear noon, but never enough to turn it into day.
-    const skyLevel = 0.03 + Math.max(0, sun.y) * 1.3 + (dirIsMoon ? 0 : 0.14);
-    const target = s.autoExposure ? Math.min(6.5, 0.72 / Math.pow(skyLevel * (1 - w.cloud * 0.4), 0.6)) : 1;
-    // Heavy rain clouds are optically thick: the eye adapts to a gloom, not to a normal day.
-    const gloom = 1 - 0.5 * Math.min(1, w.rain / 12) * THREE.MathUtils.smoothstep(w.cloud, 0.7, 1);
-    this.exposure += (target * gloom - this.exposure) * 0.02;
+    this.adaptEye(sun, dirIsMoon);
 
     this.gl.setRenderTarget(this.post.scene);
     this.gl.clear();
@@ -1429,6 +1440,19 @@ export class Engine {
     });
   }
 
+  /** Eyes adapt: night needs far more gain than a clear noon, but never enough to turn it into day. */
+  private adaptEye(sun: THREE.Vector3, dirIsMoon: boolean) {
+    const w = this.weather.now;
+    const skyLevel = 0.03 + Math.max(0, sun.y) * 1.3 + (dirIsMoon ? 0 : 0.14);
+    const target = this.settings.autoExposure ? Math.min(6.5, (this.gpu ? 0.86 : 0.72) / Math.pow(skyLevel * (1 - w.cloud * 0.4), 0.6)) : 1;
+    // Heavy rain clouds are optically thick: the eye adapts to a gloom, not to a normal day.
+    const gloom = 1 - 0.5 * Math.min(1, w.rain / 12) * THREE.MathUtils.smoothstep(w.cloud, 0.7, 1);
+    this.exposure += (target * gloom - this.exposure) * 0.02;
+  }
+
+  /** During a long exposure the camera is moved under a pixel on purpose: the temporal antialiasing stands aside. */
+  private still = false;
+
   /** The WebGPU engine's frame: three's physical sky, its own post chain (see gpu.ts), the same sun, exposure, weather and world. */
   private renderGpu() {
     const gpu = this.gpu!;
@@ -1439,14 +1463,47 @@ export class Engine {
     const dirIsMoon = sun.y < -0.03;
     const sunI = THREE.MathUtils.smoothstep(sun.y, -0.03, 0.08);
     const intensity = dirIsMoon ? Math.max(0, this.moon.y) * 0.7 : 4.1 * sunI;
-    const skyLevel = 0.03 + Math.max(0, sun.y) * 1.3 + (dirIsMoon ? 0 : 0.14);
-    const target = s.autoExposure ? Math.min(6.5, 0.72 / Math.pow(skyLevel * (1 - w.cloud * 0.4), 0.6)) : 1;
-    this.exposure += (target - this.exposure) * 0.02;
-    // Rain and snow, and the clouds' sheet over the ground the box stands on.
+    this.scene.environmentIntensity = 1;
+    // Starlight, airglow and, over a town, the glow of its lamps thrown back by the air.
+    this.ambient.intensity = 0.02 + U.uNight.value * (0.05 + 0.06 * U.uUrban.value) + this.weather.lightning * 1.8;
+    this.ambient.color.setRGB(0.5 + 0.2 * U.uUrban.value * U.uNight.value, 0.58, 0.8 - 0.18 * U.uUrban.value * U.uNight.value);
+    this.adaptEye(sun, dirIsMoon);
+    const fogGrey = THREE.MathUtils.smoothstep(25000 - w.visibility, 8000, 24000);
+    // Rain and snow, and the clouds' slab over the ground the box stands on.
     this.precip.update(this.camera, w.rain, w.snow, U.uWindVec.value.clone().multiplyScalar(w.wind), gpu.skyLight.clone().multiplyScalar(0.95));
     gpu.setCloudBase(this.data.terrain.min);
+    gpu.setClouds(s.clouds);
     gpu.convert(this.scene);
-    gpu.render(dirIsMoon ? this.moon : sun, intensity, this.exposure * s.exposure, { ao: s.ao, bloom: s.bloom, visibility: w.visibility, aerial: s.aerial }, sun);
+    gpu.render(
+      dirIsMoon ? this.moon : sun,
+      intensity,
+      {
+        sun,
+        moon: this.moon,
+        turbidity: 1 + w.humidity * 0.009 + (w.visibility < 15000 ? (15000 - w.visibility) * 0.00016 : 0),
+        fogGrey: Math.max(fogGrey * 0.9, w.visibility < 3000 ? 0.9 : 0),
+        lightning: this.weather.lightning,
+        sidereal: (this.clock.t / 86164090) * Math.PI * 2,
+      },
+      {
+        exposure: this.exposure * s.exposure,
+        ao: s.ao,
+        bloom: s.bloom,
+        shafts: s.shafts,
+        sharpness: s.sharpness,
+        antialias: s.antialias && !this.still,
+        visibility: w.visibility,
+        aerial: s.aerial,
+        fogGrey: w.visibility < 12000 ? 1 : fogGrey,
+        tone: TONE[s.tonemap],
+        mode: this.renderMode,
+        look: s.look,
+        saturation: s.saturation,
+        vignette: s.vignette,
+        grain: s.grain,
+        time: performance.now() / 1000,
+      },
+    );
     this.lastInfo = gpu.info();
   }
 
@@ -1483,6 +1540,7 @@ export class Engine {
     const ctx = out.getContext("2d")!;
     const sunRadius = 0.00465 * 2.2;
     this.stop();
+    this.still = true;
     try {
       for (let i = 0; i < frames; i++) {
         // Halton (2,3): even coverage for any number of frames.
@@ -1510,6 +1568,7 @@ export class Engine {
         await new Promise((resolve) => requestAnimationFrame(resolve));
       }
     } finally {
+      this.still = false;
       camera.clearViewOffset();
       this.sunJitter.set(0, 0, 0);
       this.settings.grain = grain;

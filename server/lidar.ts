@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fromArrayBuffer, fromUrl } from "geotiff";
-// @ts-expect-error proj4 ships without types here.
 import proj4Module from "proj4";
 import { DATA, UA } from "./sources.ts";
 

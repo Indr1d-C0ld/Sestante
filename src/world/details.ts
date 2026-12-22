@@ -172,6 +172,7 @@ function lampPools(lamps: { x: number; y: number; z: number }[]) {
       uniform float uNight;
       void main() { gl_FragColor = vec4(texture2D(map, vUv).rgb * uNight * 1.3, 1.); }`,
   });
+  material.userData.shadeKey = "lamps";
   const geometry = new THREE.PlaneGeometry(1, 1);
   geometry.rotateX(-Math.PI / 2);
   const mesh = new THREE.InstancedMesh(geometry, material, lamps.length);
@@ -205,7 +206,12 @@ export function buildFences(lines: LineFeature[], heightAt: (x: number, z: numbe
       sink.col.push(color.r, color.g, color.b);
       sink.uv.push(i === 0 || i === 3 ? u0 : u1, i < 2 ? -0.3 : h);
     });
-    sink.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    // Wound to agree with the normal, or the near side is culled and the far one is seen from within.
+    const [ux, uy, uz] = [0, 1, 2].map((k) => b[k]! - a[k]!) as [number, number, number];
+    const [vx, vy, vz] = [0, 1, 2].map((k) => c[k]! - a[k]!) as [number, number, number];
+    const agrees = (uy * vz - uz * vy) * n[0]! + (uz * vx - ux * vz) * n[1]! + (ux * vy - uy * vx) * n[2]! >= 0;
+    if (agrees) sink.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    else sink.index.push(base, base + 2, base + 1, base, base + 3, base + 2);
   };
   for (const line of lines) {
     const style = palette(line.tags);

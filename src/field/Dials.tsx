@@ -92,7 +92,7 @@ export function GaugeDial({ value, min, max, unit, label, marker, step }: { valu
   );
 }
 
-export function CompassTape({ heading }: { heading: number }) {
+export function CompassTape({ heading, sun, moon }: { heading: number; sun?: number | null; moon?: number | null }) {
   const pxPerDeg = 3.6;
   const marks = [];
   for (let d = -90; d <= 90; d += 15) {
@@ -108,7 +108,10 @@ export function CompassTape({ heading }: { heading: number }) {
   }
   return (
     <div className="hud-compass" aria-hidden>
-      <div className="tape">{marks}</div>
+      <div className="tape">
+        {marks}
+        {([["sun", sun], ["moon", moon]] as const).map(([kind, az]) => az != null && <u key={kind} className={kind} style={{ left: (((az - heading + 540) % 360) - 180) * pxPerDeg }} />)}
+      </div>
     </div>
   );
 }

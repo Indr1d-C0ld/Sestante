@@ -14,17 +14,36 @@ function leafTexture() {
     seed = (seed * 16807) % 2147483647;
     return seed / 2147483647;
   };
-  for (let i = 0; i < 620; i++) {
-    const a = rand() * Math.PI * 2;
-    const r = Math.pow(rand(), 0.6) * 118;
-    const x = 128 + Math.cos(a) * r;
-    const y = 128 + Math.sin(a) * r;
-    const size = 2.6 + rand() * 4.4;
-    const light = 0.45 + rand() * 0.55;
+  // A spray of twigs, each with its leaves in pairs: from a few metres one reads leaves, not dots.
+  const leaf = (x: number, y: number, angle: number, size: number, light: number) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
     ctx.fillStyle = `rgb(${255 * light} ${255 * light} ${255 * light})`;
     ctx.beginPath();
-    ctx.ellipse(x, y, size, size * 0.52, rand() * Math.PI, 0, Math.PI * 2);
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(size * 0.5, -size * 0.46, size, 0);
+    ctx.quadraticCurveTo(size * 0.5, size * 0.46, 0, 0);
     ctx.fill();
+    ctx.strokeStyle = `rgba(255,255,255,${0.25 * light})`;
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(size * 0.9, 0);
+    ctx.stroke();
+    ctx.restore();
+  };
+  for (let twig = 0; twig < 26; twig++) {
+    const angle = (twig / 26) * Math.PI * 2 + rand() * 0.5;
+    const reach = 62 + rand() * 58;
+    const curl = (rand() - 0.5) * 1.1;
+    for (let k = 2; k < 13; k++) {
+      const t = k / 12;
+      const along = angle + curl * t;
+      const x = 128 + Math.cos(along) * reach * t;
+      const y = 128 + Math.sin(along) * reach * t;
+      for (const side of [-1, 1]) leaf(x, y, along + side * (0.65 + rand() * 0.5), 9 + rand() * 9, 0.5 + rand() * 0.5);
+    }
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -39,25 +58,49 @@ function noise3(x: number, y: number, z: number) {
   return n - Math.floor(n);
 }
 
-/** Near crown: a cloud of cards with normals pointing away from the crown centre, so it shades as one soft volume. */
+type Bough = { x: number; y: number; z: number; r: number };
+
+/** A crown is a handful of boughs, each a rounded mass of its own: together they give the broken outline of a real tree. */
+function boughs(count: number, seed: number): Bough[] {
+  const out: Bough[] = [{ x: 0, y: 0.12, z: 0, r: 0.62 }];
+  for (let i = 0; i < count; i++) {
+    const a = i * 2.399 + noise3(i, 21, seed) * 0.8;
+    const y = -0.62 + (1.32 * (i + 0.5)) / count + (noise3(i, 22, seed) - 0.5) * 0.2;
+    const out0 = Math.sqrt(Math.max(0.05, 1 - y * y)) * (0.5 + noise3(i, 23, seed) * 0.16);
+    out.push({ x: Math.cos(a) * out0, y, z: Math.sin(a) * out0, r: 0.32 + noise3(i, 24, seed) * 0.16 });
+  }
+  return out;
+}
+
+/** Near crown: cards on the skin of the boughs, with normals pointing out of each, so every mass shades as a volume. */
 function cardCrown(cards: number, flatten: number, offsetY: number, seedBase = 1) {
   const pos: number[] = [];
   const nor: number[] = [];
   const uv: number[] = [];
   const shadeC: number[] = [];
   const index: number[] = [];
+  const masses = boughs(9, seedBase);
+  const weight = masses.map((m) => m.r * m.r);
+  const total = weight.reduce((a, b) => a + b, 0);
   for (let i = 0; i < cards; i++) {
-    const u = noise3(i, 1, seedBase) * 2 - 1;
+    let pick = noise3(i, 9, seedBase) * total;
+    let k = 0;
+    while (k < masses.length - 1 && pick > weight[k]!) pick -= weight[k++]!;
+    const m = masses[k]!;
+    const u = noise3(i, 1, seedBase) * 1.8 - 0.8;
     const t = noise3(i, 2, seedBase) * Math.PI * 2;
-    const r = Math.pow(noise3(i, 3, seedBase), 0.42);
-    const s = Math.sqrt(1 - u * u);
-    const cx = Math.cos(t) * s * r;
-    const cy = u * r * flatten;
-    const cz = Math.sin(t) * s * r;
-    const size = 0.24 + noise3(i, 4, seedBase) * 0.16;
-    const nx0 = cx;
-    const ny0 = cy / Math.max(flatten, 0.1) + 0.4;
-    const nz0 = cz;
+    const r = 0.72 + 0.3 * noise3(i, 3, seedBase);
+    const s = Math.sqrt(Math.max(0, 1 - u * u));
+    const dx = Math.cos(t) * s;
+    const dz = Math.sin(t) * s;
+    const cx = m.x + dx * m.r * r;
+    const cy = (m.y + u * m.r * r) * flatten;
+    const cz = m.z + dz * m.r * r;
+    const size = 0.14 + noise3(i, 4, seedBase) * 0.09;
+    // Half the bough's own outward direction, half the whole crown's.
+    const nx0 = dx * 0.7 + cx * 0.6;
+    const ny0 = u * 0.7 + cy * 0.6 + 0.3;
+    const nz0 = dz * 0.7 + cz * 0.6;
     const len = Math.hypot(nx0, ny0, nz0) || 1;
     const nx = nx0 / len;
     const ny = ny0 / len;
@@ -66,9 +109,9 @@ function cardCrown(cards: number, flatten: number, offsetY: number, seedBase = 1
     const ax = noise3(i, 5, seedBase) * 2 - 1;
     const ay = noise3(i, 6, seedBase) * 2 - 1;
     const az = noise3(i, 7, seedBase) * 2 - 1;
-    const tx = ay * nz - az * ny;
-    const ty = az * nx - ax * nz;
-    const tz = ax * ny - ay * nx;
+    const tx = ay * nz - az * ny + nx * (ax * 0.5);
+    const ty = az * nx - ax * nz + ny * (ay * 0.5);
+    const tz = ax * ny - ay * nx + nz * (az * 0.5);
     const tLen = Math.hypot(tx, ty, tz) || 1;
     const ux = tx / tLen;
     const uy = ty / tLen;
@@ -77,6 +120,9 @@ function cardCrown(cards: number, flatten: number, offsetY: number, seedBase = 1
     const vy = nz * ux - nx * uz;
     const vz = nx * uy - ny * ux;
     const base = pos.length / 3;
+    // Between the boughs, and under the crown, little light arrives: baked occlusion gives the masses their volume.
+    const depth = Math.min(1, Math.hypot(cx, cy / Math.max(flatten, 0.1), cz));
+    const ao = (0.35 + 0.65 * depth * depth) * (0.66 + 0.34 * Math.min(1, Math.max(0, u * 0.5 + 0.55)));
     for (const [a, b] of [
       [-1, -1],
       [1, -1],
@@ -86,8 +132,6 @@ function cardCrown(cards: number, flatten: number, offsetY: number, seedBase = 1
       pos.push(cx + (ux * a + vx * b) * size, cy + offsetY + (uy * a + vy * b) * size, cz + (uz * a + vz * b) * size);
       nor.push(nx, ny, nz);
       uv.push((a + 1) / 2, (b + 1) / 2);
-      // Deep inside the crown little light arrives: baked occlusion gives the cards their volume.
-      const ao = (0.42 + 0.58 * r) * (0.72 + 0.28 * (cy / Math.max(flatten, 0.1) * 0.5 + 0.5));
       shadeC.push(ao, ao, ao);
     }
     index.push(base, base + 1, base + 2, base, base + 2, base + 3);
@@ -153,18 +197,18 @@ function solidCrown(detail: number, flatten: number, offsetY: number, seedBase =
   raw.deleteAttribute("normal");
   const g = mergeVertices(raw, 1e-3);
   const p = g.getAttribute("position") as THREE.BufferAttribute;
-  const seen = new Map<string, number>();
+  // The same boughs as the near crown, wrapped: the change of detail keeps the outline.
+  const masses = boughs(9, seedBase);
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i);
-    const y = p.getY(i);
-    const z = p.getZ(i);
-    const key = `${x.toFixed(3)},${y.toFixed(3)},${z.toFixed(3)}`;
-    let scale = seen.get(key);
-    if (scale == null) {
-      scale = 0.78 + noise3(x * 3, y * 3 + seedBase, z * 3) * 0.42;
-      seen.set(key, scale);
+    const d = new THREE.Vector3(p.getX(i), p.getY(i), p.getZ(i)).normalize();
+    let reach = 0.3;
+    for (const m of masses) {
+      const along = d.x * m.x + d.y * m.y + d.z * m.z;
+      const miss = m.x * m.x + m.y * m.y + m.z * m.z - along * along;
+      const edge = m.r * 1.12;
+      if (miss < edge * edge) reach = Math.max(reach, along + Math.sqrt(edge * edge - miss));
     }
-    p.setXYZ(i, x * scale, y * scale * flatten + offsetY, z * scale);
+    p.setXYZ(i, d.x * reach, d.y * reach * flatten + offsetY, d.z * reach);
   }
   g.computeVertexNormals();
   return g;
@@ -204,6 +248,7 @@ export class Forest {
   private lastZ = Infinity;
   private dummy = new THREE.Object3D();
   private color = new THREE.Color();
+  private leafTone = new THREE.Color();
   private heightAt: (x: number, z: number) => number;
 
   constructor(trees: TreeInstance[], heightAt: (x: number, z: number) => number, csm: CSM | null) {
@@ -236,9 +281,9 @@ export class Forest {
 
     const capacity = Math.max(32, trees.length);
     const shapes = [
-      { near: cardCrown(150, 0.86, 0), far: solidCrown(2, 0.86, 0) },
+      { near: cardCrown(340, 0.86, 0), far: solidCrown(3, 0.86, 0, 1) },
       { near: coneCards(210), far: coneCrown(6, 2, -0.1) },
-      { near: cardCrown(70, 0.82, 0, 5), far: solidCrown(1, 0.82, 0, 5) },
+      { near: cardCrown(170, 0.82, 0, 5), far: solidCrown(2, 0.82, 0, 5) },
     ];
     this.kinds = shapes.map((shape) => {
       const near = new THREE.InstancedMesh(shape.near, nearMaterial, capacity);
@@ -250,8 +295,24 @@ export class Forest {
       this.group.add(near, far);
       return { near, far, capacity };
     });
-    const trunkGeo = new THREE.CylinderGeometry(0.62, 1, 1, 7, 1, true);
-    trunkGeo.translate(0, 0.5, 0);
+    const stem = new THREE.CylinderGeometry(0.62, 1, 1, 9, 1, true);
+    stem.translate(0, 0.5, 0);
+    // Limbs up into the crown, in the stem's own units: a trunk is some eighteen times thinner than its crown.
+    const limbs = [0, 1, 2, 3, 4].map((i) => {
+      const from = new THREE.Vector3(0, 0.62 + i * 0.07, 0);
+      const angle = i * 2.399;
+      const reach = 6 + (i % 3) * 2;
+      const limb = new THREE.CylinderGeometry(0.16, 0.42, 1, 5, 1, true);
+      const p = limb.getAttribute("position") as THREE.BufferAttribute;
+      for (let k = 0; k < p.count; k++) {
+        const t = p.getY(k) + 0.5;
+        // Section kept across the limb's horizontal run; its rise is in units of the stem's height.
+        p.setXYZ(k, Math.cos(angle) * reach * t - Math.sin(angle) * p.getX(k), from.y + t * 0.3 + p.getZ(k) * 0.03, Math.sin(angle) * reach * t + Math.cos(angle) * p.getX(k));
+      }
+      limb.computeVertexNormals();
+      return limb;
+    });
+    const trunkGeo = mergeGeometries([stem, ...limbs])!;
     this.trunks = new THREE.InstancedMesh(trunkGeo, trunkMaterial, capacity);
     this.trunks.castShadow = true;
     this.trunks.frustumCulled = false;
@@ -317,6 +378,12 @@ export class Forest {
       color.setRGB(Math.pow(cr, 2.2) * 1.55 + 0.016, Math.pow(cg, 2.2) * 1.75 + 0.03, Math.pow(cb, 2.2) * 1.15 + 0.008);
       if (near && tree.kind !== 1) color.multiplyScalar(1.5);
       else if (!near) color.multiplyScalar(0.66);
+      // Winter plates show bare, pale crowns, and roofs under a crown lend it their tone: leaves stay as dark as leaves.
+      const level = color.r * 0.3 + color.g * 0.6 + color.b * 0.1;
+      const cap = near ? 0.17 : 0.11;
+      if (level > cap) color.multiplyScalar(cap / level);
+      const tone = Math.min(level, cap);
+      color.lerp(this.leafTone.setRGB(tone * 0.72, tone * 1.22, tone * 0.42), 0.35);
       if (this.provenance) {
         if (tree.source === "osm") color.setRGB(0.041, 0.242, 0.783);
         else color.setRGB(0.694, 0.1, 0.019);
