@@ -4,7 +4,7 @@ import { alignments, astroEvents, horizonAltitude, planAxis } from "../core/arch
 import { formatLatLon, type Projection } from "../core/geo.ts";
 import { floodStats, sectionAlong, viewshed, type Section } from "../core/fieldwork.ts";
 import { sunEvents } from "../core/solar.ts";
-import type { Expedition, Hypothesis, Note, NoteKind, PlateVersion, StereoSummary, StrataSummary, Investigation, BenchReport, LidarReport, PlateLean, PhotoFindRow, PhotoPlacement as PlacedPhoto, SavedRoute, SavedStudy, TerrainShift } from "../core/types.ts";
+import type { Expedition, Hypothesis, Note, NoteKind, PlateVersion, StereoSummary, StrataSummary, Investigation, BenchReport, LidarReport, PlateLean, PlatePose, PhotoFindRow, PhotoPlacement as PlacedPhoto, SavedRoute, SavedStudy, TerrainShift } from "../core/types.ts";
 import type { ShadowPlate } from "../vision/shadowTest.ts";
 import type { Engine } from "../world/engine.ts";
 import { PROVENANCE_LEGEND } from "../world/shading.ts";
@@ -86,6 +86,8 @@ export type LabProps = {
   onLidarReport: (row: LidarReport) => void;
   onBenchReport: (row: BenchReport) => void;
   onLean: (lean: PlateLean | null) => void;
+  /** Saves where the plates stand, carries the user's marks along and loads the world again. Null takes every pose away. */
+  onPoses: (poses: Record<string, PlatePose> | null, title: string, text: string) => void;
   onUseLidarTerrain: () => void;
   onTerrainShift: (shift: TerrainShift | null) => void;
   onPlacement: (row: PlacedPhoto) => Promise<unknown> | void;

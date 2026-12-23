@@ -10,7 +10,13 @@ import { boundarySamples, fillRing } from "./analyze.ts";
  *
  * Pure code on a grid of square cells, x east, y south. No height known beforehand is used.
  */
-export type StereoPlate = { key: string; date: string | null; lum: Float32Array | Uint8Array };
+export type StereoPlate = {
+  key: string;
+  date: string | null;
+  lum: Float32Array | Uint8Array;
+  /** Photographs sewn into this plate, when more than one: which of them each cell shows, and the date of each. */
+  parts?: { label: Uint8Array; dates: (string | null)[] };
+};
 /** `storeys` as written on the map, when they are. */
 export type StereoFootprint = { id: string; rings: number[][]; storeys?: number | null };
 export type StereoInput = {
@@ -30,11 +36,18 @@ export type ShadowStep = { scale: number; error: number; jump: number; width: nu
 export type StereoPlateRead = {
   key: string;
   date: string | null;
+  /** Which photograph of a sewn plate this row speaks of, and the share of the square it fills. Absent on a plate that is one photograph. */
+  part?: number;
+  covers?: number;
+  /** The plate whose seams were used, when it is not this one. */
+  seam?: string;
   /** Metres the plate shifts what stands, per metre of height, east and south. */
   leanX: number;
   leanZ: number;
   shiftX: number;
   shiftZ: number;
+  /** Share of the roofs found where this geometry puts them: under FOUND_NEEDED one geometry does not describe the plate. */
+  found: number;
   /** What this plate's shadows alone say of the common factor, over the one kept: 1 agrees. Null without a readable edge. */
   ratio: number | null;
   /** `usata` takes part in the factor; `lunga` its shadows end on walls, not on the ground; `data` the sun of its date cannot throw them. */
@@ -92,10 +105,13 @@ export function withStoreys(rel: number, spread: number, storeys: number | null 
   return { rel: Math.sqrt(rel * told), spread: Math.max(spread, Math.abs(rel - told) / 2) };
 }
 
+const thin = <T,>(list: T[], limit: number) => (list.length <= limit ? list : Array.from({ length: limit }, (_, i) => list[Math.floor((i * list.length) / limit)]!));
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 /** Storeys are asked for the factor only when enough buildings carry them. */
 const FLOORS_NEEDED = 20;
 export const CLEAR_NEEDED = 0.8;
+/** Between the passes that were whole and the ones that were sewn, in seven European towns. */
+export const FOUND_NEEDED = 0.7;
 /** Plates disagree by up to a fifth on their own; a sun this far off is another day's. */
 const WRONG_DATE = 1.35;
 const SAME_PHOTO = 0.95;
@@ -182,7 +198,10 @@ function edges(lum: Float32Array | Uint8Array, w: number, h: number, cell: numbe
 
 type Patch = { x: Int32Array; y: Int32Array; cx: Int32Array; cy: Int32Array };
 type Roof = Patch & { id: string; ox: Float32Array; oy: Float32Array; area: number; index: number };
-type Frame = { fine: Int8Array; coarse: Int8Array; edge: Uint8Array };
+/** `seen` marks the cells a photograph covers, when it does not cover them all. */
+type Frame = { fine: Int8Array; coarse: Int8Array; edge: Uint8Array; seen?: Uint8Array };
+/** One photograph: a whole plate, or its part of a sewn one. */
+type View = { key: string; date: string | null; lum: Float32Array | Uint8Array; plate: number; part: number; covers: number; seen?: Uint8Array; seam?: string };
 const COARSE = 4;
 
 function patchOf(cells: number[], w: number, limit: number): Patch {
@@ -242,8 +261,21 @@ function template(image: Int8Array, w: number, xs: Int32Array, ys: Int32Array) {
   return t;
 }
 
+/** Share of a patch, moved by some metres, that a photograph covers. */
+function coverage(seen: Uint8Array | undefined, p: Patch, w: number, h: number, dx: number, dy: number) {
+  if (!seen) return 1;
+  let n = 0;
+  for (let i = 0; i < p.x.length; i++) {
+    const x = clamp(p.x[i]! + dx, 0, w - 1);
+    const y = clamp(p.y[i]! + dy, 0, h - 1);
+    n += seen[y * w + x]!;
+  }
+  return n / p.x.length;
+}
+
 /** Where a patch of plate a is found in plate b: shift in metres, how alike, and how far ahead of the second best place. */
 function match(a: Frame, b: Frame, p: Patch, w: number, h: number, cell: number): [number, number, number] {
+  if (coverage(a.seen, p, w, h, 0, 0) < 0.9 || coverage(b.seen, p, w, h, 0, 0) < 0.5) return [0, 0, 0];
   const cw = Math.ceil(w / COARSE);
   const ch = Math.ceil(h / COARSE);
   const r = Math.ceil(SEARCH / cell / COARSE);
@@ -288,9 +320,11 @@ function match(a: Frame, b: Frame, p: Patch, w: number, h: number, cell: number)
  * published twice gives 0.99 or more even when part of it was replaced; two passes from nearly the same side stay under
  * 0.86, because cars, awnings and shadows moved.
  */
-export function likeness(a: Int8Array, b: Int8Array, w: number, h: number, tile: number) {
+export function likeness(a: Int8Array, b: Int8Array, w: number, h: number, tile: number, seen: (Uint8Array | undefined)[] = []) {
   const values: number[] = [];
   for (let y = 0; y + tile <= h; y += tile * 2) for (let x = 0; x + tile <= w; x += tile * 2) {
+    const corners = [y * w + x, y * w + x + tile - 1, (y + tile - 1) * w + x, (y + tile - 1) * w + x + tile - 1];
+    if (seen.some((s) => s && corners.some((k) => !s[k]))) continue;
     let [n, sa, sb, aa, bb, ab] = [0, 0, 0, 0, 0, 0];
     for (let q = y; q < y + tile; q += 2) for (let p = x; p < x + tile; p++) {
       const u = a[q * w + p]!;
@@ -304,7 +338,7 @@ export function likeness(a: Int8Array, b: Int8Array, w: number, h: number, tile:
     }
     values.push((ab - (sa * sb) / n) / Math.sqrt(Math.max(1, aa - (sa * sa) / n) * Math.max(1, bb - (sb * sb) / n)));
   }
-  return quantile(values, 0.5);
+  return values.length < 5 ? 0 : quantile(values, 0.5);
 }
 
 /** Gaussian elimination with two right-hand columns. */
@@ -468,6 +502,14 @@ const dotRows = (F: Float32Array, a: number, b: number, n: number) => {
   return s;
 };
 
+/** The photographs that show a roof, by their place in the list, with their geometry alone. */
+function seers(frames: Frame[], roof: Patch, g: Geometry, rel: number, w: number, h: number, cell: number) {
+  const index = frames.flatMap((f, k) => (coverage(f.seen, roof, w, h, Math.round((g.sx[k]! + g.lx[k]! * rel) / cell), Math.round((g.sy[k]! + g.ly[k]! * rel) / cell)) >= 0.9 ? [k] : []));
+  if (index.length === frames.length) return { index, frames, g };
+  const some = (v: Float64Array) => Float64Array.from(index, (k) => v[k]!);
+  return { index, frames: index.map((k) => frames[k]!), g: { sx: some(g.sx), sy: some(g.sy), lx: some(g.lx), ly: some(g.ly) } };
+}
+
 /**
  * Tries every height for one roof: at the right one all plates show the same roof. Each pair of plates adds the
  * likelihood of its own correlation, so a plate in which the roof was rebuilt is only silent, not misleading.
@@ -595,15 +637,16 @@ function settle(frames: Frame[], roofs: Roof[], picks: Pick[], g: Geometry, w: n
 }
 
 /** Corrects each plate's shift and lean with what its roofs still miss, against the mean of the other plates. */
-function tighten(frames: Frame[], roofs: Roof[], picks: Pick[], g: Geometry, w: number, h: number, cell: number) {
-  const K = frames.length;
+function tighten(all: Frame[], roofs: Roof[], picks: Pick[], whole: Geometry, w: number, h: number, cell: number) {
   const R = 4;
-  const rows: [number, number, number, number][][] = Array.from({ length: K }, () => []);
+  const rows: [number, number, number, number][][] = all.map(() => []);
   roofs.forEach((roof, q) => {
     if (!picks[q]!.sure) return;
     const n = roof.x.length;
-    const F = new Float32Array(K * n);
     const rel = picks[q]!.rel;
+    const { index, frames, g } = seers(all, roof, whole, rel, w, h, cell);
+    const K = frames.length;
+    const F = new Float32Array(K * n);
     readAt(frames, roof, g, rel, w, h, cell, F);
     const xs = new Int32Array(n);
     const ys = new Int32Array(n);
@@ -642,7 +685,7 @@ function tighten(frames: Frame[], roofs: Roof[], picks: Pick[], g: Geometry, w: 
       const fit = (l: number, r: number) => (0.5 * (l - r)) / (l - 2 * v + r - 1e-9);
       const ex = (dx + i - R + fit(map[at - 1]!, map[at + 1]!)) * cell - (g.sx[k]! + g.lx[k]! * rel);
       const ey = (dy + j - R + fit(map[at - side]!, map[at + side]!)) * cell - (g.sy[k]! + g.ly[k]! * rel);
-      rows[k]!.push([rel, ex, ey, Math.max(0, v - 0.35)]);
+      rows[index[k]!]!.push([rel, ex, ey, Math.max(0, v - 0.35)]);
     }
   });
   const fix = rows.map((list) => {
@@ -666,13 +709,78 @@ function tighten(frames: Frame[], roofs: Roof[], picks: Pick[], g: Geometry, w: 
     return list.length >= 12 ? c : [0, 0, 0, 0];
   });
   // What all plates share is the outlines' business, not this step's.
-  const share = [0, 1, 2, 3].map((q) => fix.reduce((s, c) => s + c[q]!, 0) / K);
+  const share = [0, 1, 2, 3].map((q) => fix.reduce((s, c) => s + c[q]!, 0) / all.length);
   fix.forEach((c, k) => {
-    g.sx[k]! += c[0]! - share[0]!;
-    g.sy[k]! += c[1]! - share[1]!;
-    g.lx[k]! += c[2]! - share[2]!;
-    g.ly[k]! += c[3]! - share[3]!;
+    whole.sx[k]! += c[0]! - share[0]!;
+    whole.sy[k]! += c[1]! - share[1]!;
+    whole.lx[k]! += c[2]! - share[2]!;
+    whole.ly[k]! += c[3]! - share[3]!;
   });
+}
+
+/** Metres around the expected place within which a roof is looked for, and within which it counts as found there. */
+const REACH = 8;
+const FOUND = 1.2;
+
+/**
+ * Share of the roofs that each plate shows where its own geometry puts them, looked for as the other plates together
+ * show them. The others vote by how well they agree among themselves, never by likeness to the plate on trial. One pass
+ * of a satellite scores 0.7 to 1; a plate sewn together from two passes has a geometry for each, and no single one can
+ * place more than some six roofs in ten.
+ */
+function foundShares(all: Frame[], roofs: Roof[], picks: Pick[], whole: Geometry, w: number, h: number, cell: number) {
+  const R = Math.round(REACH / cell / 2) * 2;
+  const tried = new Float64Array(all.length);
+  const found = new Float64Array(all.length);
+  for (const { roof, rel } of thin(roofs.flatMap((roof, q) => (picks[q]!.sure ? [{ roof, rel: picks[q]!.rel }] : [])), 80)) {
+    const n = roof.x.length;
+    const { index, frames, g } = seers(all, roof, whole, rel, w, h, cell);
+    const K = frames.length;
+    const F = new Float32Array(K * n);
+    readAt(frames, roof, g, rel, w, h, cell, F);
+    const alike = new Float64Array(K * K);
+    for (let a = 0; a < K; a++) for (let b = a + 1; b < K; b++) alike[a * K + b] = alike[b * K + a] = Math.max(0, dotRows(F, a, b, n));
+    const xs = new Int32Array(n);
+    const ys = new Int32Array(n);
+    for (let k = 0; k < K; k++) {
+      const mean = new Float32Array(n);
+      let weight = 0;
+      for (let o = 0; o < K; o++) {
+        if (o === k) continue;
+        let c = 0;
+        for (let q = 0; q < K; q++) if (q !== k && q !== o) c += alike[o * K + q]!;
+        weight += c;
+        for (let i = 0; i < n; i++) mean[i]! += c * F[o * n + i]!;
+      }
+      // Rebuilt, or hidden, or plain: the others do not know this roof either.
+      if (weight < 0.25 * (K - 1) * (K - 2)) continue;
+      let [s, len] = [0, 0];
+      for (let i = 0; i < n; i++) s += mean[i]!;
+      for (let i = 0; i < n; i++) len += (mean[i]! -= s / n) ** 2;
+      for (let i = 0; i < n; i++) mean[i]! /= Math.sqrt(len + 1e-9);
+      const px = g.sx[k]! + g.lx[k]! * rel;
+      const py = g.sy[k]! + g.ly[k]! * rel;
+      const dx = Math.round(px / cell);
+      const dy = Math.round(py / cell);
+      for (let i = 0; i < n; i++) {
+        xs[i] = roof.x[i]! + dx;
+        ys[i] = roof.y[i]! + dy;
+      }
+      let [v, x, y] = [-1, 0, 0];
+      for (let j = -R; j <= R; j += 2) for (let i = -R; i <= R; i += 2) {
+        const c = correlate(mean, frames[k]!.fine, w, h, xs, ys, i, j);
+        if (c > v) [v, x, y] = [c, i, j];
+      }
+      const [bx, by] = [x, y];
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        const c = correlate(mean, frames[k]!.fine, w, h, xs, ys, bx + i, by + j);
+        if (c > v) [v, x, y] = [c, bx + i, by + j];
+      }
+      tried[index[k]!]!++;
+      if (Math.hypot((dx + x) * cell - px, (dy + y) * cell - py) < FOUND) found[index[k]!]!++;
+    }
+  }
+  return Array.from(found, (v, k) => (tried[k]! >= 15 ? v / tried[k]! : 0));
 }
 
 // --- The common factor, from shadows ---
@@ -809,7 +917,7 @@ function shadowTallies(light: Float32Array, ground: Ground, lx: number, ly: numb
   const w = new Float32Array(gw * gh);
   const lit = new Float32Array(gw * gh);
   const list: number[] = [];
-  for (let k = 0; k < w.length; k++) if (free[k] && !cover[k]) {
+  for (let k = 0; k < w.length; k++) if (free[k] && !cover[k] && !Number.isNaN(light[k]!)) {
     w[k] = 1;
     lit[k] = light[k]!;
     list.push(k);
@@ -874,14 +982,14 @@ export function consensus(values: { v: number; w: number }[], reach = 0.12) {
   return best;
 }
 
-const failure = (input: StereoInput, reason: string): StereoResult => ({ heights: [], plates: input.plates.map((p) => ({ key: p.key, date: p.date, leanX: 0, leanZ: 0, shiftX: 0, shiftZ: 0, ratio: null, state: "senza bordo", twin: null, step: null })), scale: null, shadowScale: null, floorScale: null, floorCount: 0, clear: 0, sound: false, agree: 0, scatter: 0, opening: 0, reason });
+const failure = (input: StereoInput, reason: string): StereoResult => ({ heights: [], plates: input.plates.map((p) => ({ key: p.key, date: p.date, leanX: 0, leanZ: 0, shiftX: 0, shiftZ: 0, found: 0, ratio: null, state: "senza bordo", twin: null, step: null })), scale: null, shadowScale: null, floorScale: null, floorCount: 0, clear: 0, sound: false, agree: 0, scatter: 0, opening: 0, reason });
 
 export type ShadowScale = { at: number; members: number[]; scatter: number; readable: number; steps: ReturnType<typeof shadowStep>[] };
 
 const readable = (s: ReturnType<typeof shadowStep>) => !!s && s.width <= 0.16 && s.jump >= 0.3 && s.gain > 25;
 
 /** The common factor of the heights, from where the ground of every plate turns from dark to bright. */
-export function shadowScale(input: StereoInput, heightOf: (index: number) => number | null, g: Geometry, twins: number[], onStep: (text: string, share: number) => void = () => undefined): ShadowScale {
+export function shadowScale(input: Omit<StereoInput, "plates"> & { plates: { date: string | null; lum: Float32Array | Uint8Array; seen?: Uint8Array }[] }, heightOf: (index: number) => number | null, g: Geometry, twins: number[], onStep: (text: string, share: number) => void = () => undefined): ShadowScale {
   const { plates, w, h, cell, lat, lon } = input;
   // The scene on cells of one metre, with the roofs told apart and those that were not.
   const gw = Math.floor(w * cell);
@@ -912,7 +1020,7 @@ export function shadowScale(input: StereoInput, heightOf: (index: number) => num
     const c = Math.min(h - 1, Math.floor(y / cell)) * w + Math.min(w - 1, Math.floor(x / cell));
     ground.free[k] = label[k] || input.avoid?.[c] ? 0 : 1;
   }
-  const lights = plates.map(({ lum }, i) => {
+  const lights = plates.map(({ lum, seen }, i) => {
     const log = new Float32Array(lum.length);
     for (let k = 0; k < log.length; k++) log[k] = Math.log(Math.max(0, lum[k]!) + 4);
     const soft = blur(log, w, h, 0.8 / cell);
@@ -920,7 +1028,8 @@ export function shadowScale(input: StereoInput, heightOf: (index: number) => num
     for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
       const px = clamp(Math.round((x + 0.5 + g.sx[i]!) / cell - 0.5), 0, w - 1);
       const py = clamp(Math.round((y + 0.5 + g.sy[i]!) / cell - 0.5), 0, h - 1);
-      out[y * gw + x] = soft[py * w + px]!;
+      // Ground another photograph shows was lit by another day's sun.
+      out[y * gw + x] = seen && !seen[py * w + px] ? Number.NaN : soft[py * w + px]!;
     }
     return out;
   });
@@ -942,7 +1051,55 @@ export function shadowScale(input: StereoInput, heightOf: (index: number) => num
   return { at: kept.at, members: kept.members, scatter, readable: steps.filter(readable).length, steps };
 }
 
+/** Least share of the square a photograph must fill to be read on its own, and metres left out along the seam. */
+export const LEAST_PART = 0.15;
+const SEAM = 1.6;
+
+/** Every photograph there is to compare: a plate as it is, or each of the parts it was sewn from. */
+function viewsOf(plates: StereoPlate[], all: Frame[], w: number, h: number, cell: number): View[] {
+  const out: View[] = [];
+  plates.forEach((plate, i) => {
+    let parts = plate.parts;
+    let seam: string | undefined;
+    // The same mosaic under another release is sewn along the same line, even if its record says nothing of it.
+    for (let j = 0; j < plates.length && !parts; j++) {
+      if (plates[j]!.parts && likeness(all[j]!.fine, all[i]!.fine, w, h, Math.round(20 / cell)) > SAME_PHOTO) {
+        parts = { label: plates[j]!.parts!.label, dates: plates[j]!.parts!.dates.map(() => plate.date) };
+        seam = plates[j]!.key;
+      }
+    }
+    const whole = { key: plate.key, date: plate.date, lum: plate.lum, plate: i, part: 0, covers: 1 };
+    if (!parts) return void out.push(whole);
+    const { label, dates } = parts;
+    dates.forEach((date, part) => {
+      const mine = Float32Array.from(label, (v) => (v === part ? 1 : 0));
+      const covers = mine.reduce((s, v) => s + v, 0) / mine.length;
+      if (covers < LEAST_PART) return;
+      if (covers > 1 - 1e-6) return void out.push({ ...whole, date });
+      const soft = blur(mine, w, h, SEAM / cell);
+      out.push({ ...whole, date, part, covers, seam, seen: Uint8Array.from(soft, (v) => (v > 0.84 ? 1 : 0)) });
+    });
+  });
+  return out;
+}
+
+/**
+ * Heights, and where every plate stands. A sewn plate is read as the photographs it holds only if the roofs confirm each of
+ * them: split where it should not be, or into pieces too poor to be recognised, it made the heights worse (in Antwerp from
+ * 1.9 to 3.3 m). Then the count is made again with that plate whole.
+ */
 export function stereoHeights(input: StereoInput, onStep: (text: string, share: number) => void = () => undefined): StereoResult {
+  let plates = input.plates;
+  for (;;) {
+    const result = compare({ ...input, plates }, onStep);
+    const doubtful = new Set(result.plates.flatMap((row) => (row.part != null && row.found < FOUND_NEEDED ? [row.key] : [])));
+    if (!plates.some((plate) => plate.parts && doubtful.has(plate.key))) return result;
+    plates = plates.map((plate) => (doubtful.has(plate.key) ? { ...plate, parts: undefined } : plate));
+    onStep("Le parti di una ripresa cucita non trovano conferma nei tetti: ricomincio trattandola intera", 0);
+  }
+}
+
+function compare(input: StereoInput, onStep: (text: string, share: number) => void): StereoResult {
   const { plates, w, h, cell } = input;
   if (plates.length < 4) return failure(input, `Servono almeno quattro riprese diverse: qui ce ne sono ${plates.length}.`);
   onStep("Preparo le riprese", 0);
@@ -962,10 +1119,20 @@ export function stereoHeights(input: StereoInput, onStep: (text: string, share: 
     return { fine: texture(lum, w, h, 0.4 / cell, 3.6 / cell, 10 / cell), coarse: texture(small, cw, ch, 0.8 / cell / COARSE, 8 / cell / COARSE, 25 / cell / COARSE), edge: edges(lum, w, h, cell) };
   });
 
-  const twins = all.map((f, i) => all.findIndex((o, j) => j < i && likeness(o.fine, f.fine, w, h, Math.round(20 / cell)) > SAME_PHOTO));
-  const own = plates.flatMap((_, i) => (twins[i]! < 0 ? [i] : []));
-  if (own.length < 4) return failure(input, `Servono almeno quattro fotografie diverse: qui ce ne sono ${own.length}.`);
-  const frames = own.map((i) => all[i]!);
+  const views = viewsOf(plates, all, w, h, cell);
+  const each = views.map((v): Frame => {
+    const { fine, coarse, edge } = all[v.plate]!;
+    if (!v.seen) return { fine, coarse, edge };
+    const cw = Math.ceil(w / COARSE);
+    const at = (k: number) => Math.min(h - 1, Math.floor(k / cw) * COARSE + 1) * w + Math.min(w - 1, (k % cw) * COARSE + 1);
+    return { fine: fine.map((q, k) => (v.seen![k] ? q : 0)), coarse: coarse.map((q, k) => (v.seen![at(k)] ? q : 0)), edge: edge.map((q, k) => (v.seen![k] ? q : 0)), seen: v.seen };
+  });
+  const twins = each.map((f, i) => each.findIndex((o, j) => j < i && likeness(o.fine, f.fine, w, h, Math.round(20 / cell), [o.seen, f.seen]) > SAME_PHOTO));
+  const own = views.flatMap((_, i) => (twins[i]! < 0 ? [i] : []));
+  // Counted by the ground they cover: two halves make one.
+  const deep = own.reduce((s, i) => s + views[i]!.covers, 0);
+  if (deep < 3.75) return failure(input, `Servono almeno quattro fotografie diverse: qui ce ne sono ${Math.round(deep)}.`);
+  const frames = own.map((i) => each[i]!);
 
   // Roofs large enough to be recognised, and tiles of open ground.
   const edgeCells = MARGIN / cell;
@@ -1003,12 +1170,17 @@ export function stereoHeights(input: StereoInput, onStep: (text: string, share: 
     for (let j = y; j < y + side; j++) for (let i = x; i < x + side; i++) if (near[j * w + i]! < 0.01 && !input.avoid?.[j * w + i]) cells.push(j * w + i);
     if (cells.length > side * side * 0.4) tiles.push(patchOf(cells, w, 500));
   }
-  const thin = <T,>(list: T[], limit: number) => (list.length <= limit ? list : Array.from({ length: limit }, (_, i) => list[Math.floor((i * list.length) / limit)]!));
   const some = thin(roofs, 150);
   const patches: Patch[] = [...some, ...thin(tiles, 110)];
 
   const pairs: [number, number][] = [];
-  for (let i = 0; i < own.length; i++) for (let j = i + 1; j < own.length; j++) if (own.length <= 7 || [1, 2, 3, 5].includes(j - i)) pairs.push([i, j]);
+  for (let i = 0; i < own.length; i++) {
+    // Two parts of one plate have no ground in common.
+    const others = own.flatMap((v, j) => (j > i && views[v]!.plate !== views[own[i]!]!.plate ? [j] : []));
+    others.forEach((j, n) => {
+      if (own.length <= 7 || [1, 2, 3, 5].includes(n + 1)) pairs.push([i, j]);
+    });
+  }
   const moves = pairs.map(([i, j], p) => {
     onStep(`Confronto le riprese a coppie (${p + 1} di ${pairs.length})`, 0.15 + (p / pairs.length) * 0.35);
     const row = new Float64Array(patches.length * 3);
@@ -1020,7 +1192,9 @@ export function stereoHeights(input: StereoInput, onStep: (text: string, share: 
 
   const read = (edgeWeight: number, rels: number[], text: string, from: number, to: number) => roofs.map((roof, q) => {
     if (q % 20 === 0) onStep(text, from + ((to - from) * q) / roofs.length);
-    return pick(sweep(frames, roof, g, w, h, cell, edgeWeight, rels), rels);
+    const by = seers(frames, roof, g, 1, w, h, cell);
+    if (by.index.length < 3) return { rel: 1, sure: false, spread: 1 };
+    return pick(sweep(by.frames, roof, by.g, w, h, cell, edgeWeight, rels), rels);
   });
   let picks = read(0, REL_ROUGH, "Cerco l'altezza di ogni tetto", 0.5, 0.57);
   onStep("Appoggio i contorni sulle riprese", 0.57);
@@ -1028,6 +1202,7 @@ export function stereoHeights(input: StereoInput, onStep: (text: string, share: 
   picks = read(0.15, REL_ROUGH, "Affino le altezze", 0.62, 0.69);
   tighten(frames, roofs, picks, g, w, h, cell);
   picks = read(0.15, REL, "Affino le altezze", 0.7, 0.77);
+  const shares = foundShares(frames, roofs, picks, g, w, h, cell);
 
   // Everything so far in units of the median building.
   const unit = quantile(picks.filter((p) => p.sure).map((p) => p.rel), 0.5) || 1;
@@ -1041,10 +1216,10 @@ export function stereoHeights(input: StereoInput, onStep: (text: string, share: 
   }
 
   const byIndex = new Map(roofs.map((roof, q) => [roof.index, q]));
-  // Back to all plates: a photograph published twice has one geometry and two dates to try.
-  const at = plates.map((_, i) => own.indexOf(twins[i]! < 0 ? i : twins[i]!));
+  // Back to all photographs: one published twice has one geometry and two dates to try.
+  const at = views.map((_, i) => own.indexOf(twins[i]! < 0 ? i : twins[i]!));
   const full: Geometry = { sx: Float64Array.from(at, (k) => g.sx[k]!), sy: Float64Array.from(at, (k) => g.sy[k]!), lx: Float64Array.from(at, (k) => g.lx[k]!), ly: Float64Array.from(at, (k) => g.ly[k]!) };
-  const shade = shadowScale(input, (index) => {
+  const shade = shadowScale({ ...input, plates: views }, (index) => {
     const q = byIndex.get(index);
     return q != null && picks[q]!.sure ? picks[q]!.rel : null;
   }, full, twins, onStep);
@@ -1069,12 +1244,12 @@ export function stereoHeights(input: StereoInput, onStep: (text: string, share: 
       const { rel, spread } = withStoreys(picks[q]!.rel, picks[q]!.spread, input.footprints[roof.index]!.storeys, fromFloors);
       return { id: roof.id, h: rel * metre, spread: spread * metre, sure: picks[q]!.sure };
     }),
-    plates: plates.map((plate, i) => {
+    plates: views.map((plate, i) => {
       const s = shade.steps[i] ?? null;
       const ratio = s && shade.at ? s.scale / shade.at : null;
       const state: StereoPlateRead["state"] = !plate.date ? "senza data" : !readable(s) ? "senza bordo" : members.has(i) ? "usata" : ratio! < 1 ? "lunga" : ratio! < WRONG_DATE ? "discorde" : "data";
       const twin = twins[i]! >= 0 ? twins[i]! : twins.indexOf(i);
-      return { key: plate.key, date: plate.date, leanX: full.lx[i]! / metre, leanZ: full.ly[i]! / metre, shiftX: full.sx[i]!, shiftZ: full.sy[i]!, ratio, state, twin: twin >= 0 ? plates[twin]!.key : null, step: s && { scale: s.scale, error: s.error, jump: s.jump, width: s.width, hour: s.hour, azimuth: s.azimuth, altitude: s.altitude } };
+      return { key: plate.key, date: plate.date, ...(plate.seen ? { part: plate.part, covers: plate.covers, seam: plate.seam } : {}), leanX: full.lx[i]! / metre, leanZ: full.ly[i]! / metre, shiftX: full.sx[i]!, shiftZ: full.sy[i]!, found: shares[at[i]!]!, ratio, state, twin: twin >= 0 ? views[twin]!.key : null, step: s && { scale: s.scale, error: s.error, jump: s.jump, width: s.width, hour: s.hour, azimuth: s.azimuth, altitude: s.altitude } };
     }),
     scale,
     shadowScale: fromShadows,

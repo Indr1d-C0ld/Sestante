@@ -19,6 +19,8 @@ export type Lean = {
   gain: number;
   /** Survey edges the estimate rests on. */
   edges: number;
+  /** Metres between the ground shifts found on two halves of the box; null when one of them has too few edges. */
+  split: number | null;
 };
 
 export type LeanSurface = { heights: ArrayLike<number>; cols: number; rows: number; cell: number };
@@ -35,9 +37,13 @@ export function edgeMap(lum: ArrayLike<number>, cols: number, rows: number) {
   return out;
 }
 
+/** Ground shifts beyond this, and leans beyond `maxLean`, are not looked for: metres. */
+const FAR = 6;
+
 /**
- * Lean from a survey. `lum` is the plate's luminance resampled on the survey's grid; `heights` the surface above the
- * ground. Coarse search of the lean with the ground fixed, then a joint refinement of lean and ground shift.
+ * Lean and ground shift from a survey. `lum` is the plate's luminance resampled on the survey's grid; `heights` the
+ * surface above the ground. The two are searched together: with the ground held still a plate that is off the map passes
+ * for one that leans. The same search on two halves of the box, in a chequerboard, says how far the answer can be trusted.
  */
 export function leanFromSurface(lum: ArrayLike<number>, surface: LeanSurface, maxLean = 0.6): Lean | null {
   const { heights, cols, rows, cell } = surface;
@@ -53,44 +59,103 @@ export function leanFromSurface(lum: ArrayLike<number>, surface: LeanSurface, ma
       if (step > 2) all.push(i, j, z / cell);
     }
   }
-  const count = all.length / 3;
-  if (count < 500) return null;
-  const every = Math.max(1, Math.floor(count / 25000));
-  const pts: number[] = [];
-  for (let n = 0; n < count; n += every) pts.push(all[n * 3]!, all[n * 3 + 1]!, all[n * 3 + 2]!);
-  const used = pts.length / 3;
-  const score = (sx: number, sy: number, lx: number, ly: number) => {
+  if (all.length / 3 < 500) return null;
+  const thin = (from: number[], most: number) => {
+    const every = Math.max(1, Math.floor(from.length / 3 / most));
+    const out: number[] = [];
+    for (let n = 0; n < from.length / 3; n += every) out.push(from[n * 3]!, from[n * 3 + 1]!, from[n * 3 + 2]!);
+    return Float32Array.from(out);
+  };
+  const score = (pts: Float32Array, sx: number, sy: number, lx: number, ly: number) => {
     let s = 0;
     for (let n = 0; n < pts.length; n += 3) {
-      const x = Math.round(pts[n]! + sx + lx * pts[n + 2]!);
-      const y = Math.round(pts[n + 1]! + sy + ly * pts[n + 2]!);
+      const x = (pts[n]! + sx + lx * pts[n + 2]! + 0.5) | 0;
+      const y = (pts[n + 1]! + sy + ly * pts[n + 2]! + 0.5) | 0;
       if (x > 0 && y > 0 && x < cols - 1 && y < rows - 1) s += plate[y * cols + x]!;
     }
-    return s / used;
+    return s / (pts.length / 3);
   };
-  let best = { v: -1, sx: 0, sy: 0, lx: 0, ly: 0 };
-  for (let lx = -maxLean; lx <= maxLean + 1e-9; lx += 0.04) {
-    for (let ly = -maxLean; ly <= maxLean + 1e-9; ly += 0.04) {
-      const v = score(0, 0, lx, ly);
-      if (v > best.v) best = { v, sx: 0, sy: 0, lx, ly };
-    }
-  }
-  const reach = Math.max(1, Math.round(3 / cell));
-  for (let round = 0; round < 3; round++) {
-    const b = { ...best };
-    for (let lx = b.lx - 0.04; lx <= b.lx + 0.04 + 1e-9; lx += 0.01) {
-      for (let ly = b.ly - 0.04; ly <= b.ly + 0.04 + 1e-9; ly += 0.01) {
-        for (let sy = b.sy - reach; sy <= b.sy + reach; sy++) {
-          for (let sx = b.sx - reach; sx <= b.sx + reach; sx++) {
-            const v = score(sx, sy, lx, ly);
-            if (v > best.v) best = { v, sx, sy, lx, ly };
+  type Try = [value: number, sx: number, sy: number, lx: number, ly: number];
+  const search = (from: number[]): Try => {
+    const few = thin(from, 1800);
+    const many = thin(from, 8000);
+    // Whole cells here, so that one projection serves every shift; points that some shift would push off the edge sit out.
+    const far = Math.round(FAR / cell);
+    const pace = Math.max(1, Math.round(2 / cell));
+    const shifts: number[] = [];
+    for (let s = -far; s <= far; s += pace) shifts.push(s);
+    const tries: Try[] = [];
+    const at = new Int32Array(few.length / 3);
+    for (let lx = -maxLean; lx <= maxLean + 1e-9; lx += 0.04) {
+      for (let ly = -maxLean; ly <= maxLean + 1e-9; ly += 0.04) {
+        let count = 0;
+        for (let n = 0; n < few.length; n += 3) {
+          const x = (few[n]! + lx * few[n + 2]! + 0.5) | 0;
+          const y = (few[n + 1]! + ly * few[n + 2]! + 0.5) | 0;
+          if (x > far && y > far && x < cols - 1 - far && y < rows - 1 - far) at[count++] = y * cols + x;
+        }
+        if (!count) continue;
+        for (const sx of shifts) {
+          for (const sy of shifts) {
+            const move = sy * cols + sx;
+            let s = 0;
+            for (let n = 0; n < count; n++) s += plate[at[n]! + move]!;
+            tries.push([s / (few.length / 3), sx, sy, lx, ly]);
           }
         }
       }
     }
-  }
-  const none = score(0, 0, 0, 0);
-  return { x: best.lx, z: best.ly, shiftX: best.sx * cell, shiftZ: best.sy * cell, gain: none > 0 ? best.v / none : 1, edges: used };
+    tries.sort((p, q) => q[0] - p[0]);
+    let best: Try = [-1, 0, 0, 0, 0];
+    for (const start of tries.slice(0, 6)) {
+      let at: Try = [score(many, start[1], start[2], start[3], start[4]), start[1], start[2], start[3], start[4]];
+      for (const [ds, dl] of [[1, 0.02], [0.5, 0.01]] as const) {
+        for (let round = 0; round < 5; round++) {
+          const from = at;
+          for (let n = 0; n < 81; n++) {
+            const next = [from[1] + ((n % 3) - 1) * ds, from[2] + ((Math.floor(n / 3) % 3) - 1) * ds, from[3] + ((Math.floor(n / 9) % 3) - 1) * dl, from[4] + (Math.floor(n / 27) - 1) * dl] as const;
+            const v = score(many, ...next);
+            if (v > at[0]) at = [v, ...next];
+          }
+          if (at === from) break;
+        }
+      }
+      if (at[0] > best[0]) best = at;
+    }
+    return best;
+  };
+  const [v, sx, sy, lx, ly] = search(all);
+  const side = 100 / cell;
+  const half = (which: number) => {
+    const out: number[] = [];
+    for (let n = 0; n < all.length; n += 3) if ((Math.floor(all[n]! / side) + Math.floor(all[n + 1]! / side)) % 2 === which) out.push(all[n]!, all[n + 1]!, all[n + 2]!);
+    return out;
+  };
+  const parts = [half(0), half(1)];
+  const both = parts.every((part) => part.length >= 900) ? parts.map(search) : null;
+  const none = score(thin(all, 8000), 0, 0, 0, 0);
+  return {
+    x: lx,
+    z: ly,
+    shiftX: sx * cell,
+    shiftZ: sy * cell,
+    gain: none > 0 ? v / none : 1,
+    edges: all.length / 3,
+    split: both ? Math.hypot(both[0]![1] - both[1]![1], both[0]![2] - both[1]![2]) * cell : null,
+  };
+}
+
+/** Whether a survey's answer is firm enough to move the ground by it: both halves of the box say the same within 2 m, and the edges do line up. */
+export const firmLean = (lean: Lean) => lean.split != null && lean.split <= 2 && lean.gain >= 1.05;
+
+/**
+ * Height of the roof the map was laid on. Without a pose the map is moved until the outlines with most corners fall on
+ * the plate's roofs: a lean must count from that height, or those roofs, already in place, would be moved twice.
+ */
+export function usualRoof(buildings: { rings: number[][]; height: number; roofHeight: number; isPart: boolean }[]) {
+  const big = buildings.filter((b) => !b.isPart).sort((a, b) => b.rings[0]!.length - a.rings[0]!.length).slice(0, 320);
+  const tall = big.map((b) => b.height - b.roofHeight / 2).sort((a, b) => a - b);
+  return tall[tall.length >> 1] ?? 0;
 }
 
 /** Lean as a photographer would say it: tilt from the vertical and the direction the tops fall towards, in degrees. */

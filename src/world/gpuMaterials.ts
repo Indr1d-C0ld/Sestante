@@ -259,7 +259,7 @@ function grass(view: GpuView, source: THREE.Material) {
   const half = b.value("uHalf");
   const plateUv = vec2(positionWorld.x.div(half.x), positionWorld.z.negate().div(half.y)).mul(0.5).add(0.5);
   const tex = texture(s.map!, uv());
-  const fill = b.sample("uGain", plateUv);
+  const fill = b.sample("uGain", vec2(plateUv.x.clamp(0.001, 0.999).mul(0.5), plateUv.y));
   const ground = mix(b.sample("uPlate", plateUv).rgb, pow(fill.rgb, vec3(2.2)), fill.a.mul(b.value("uDeshadow")));
   const g = dot(ground, vec3(0.3, 0.6, 0.1));
   const height = attribute("position", "vec3").y;

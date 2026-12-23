@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import type { Engine } from "./engine.ts";
 
-function simpleBuildingMesh(mesh: THREE.Mesh, roof: boolean, halfX: number, halfZ: number, plate: THREE.Texture) {
+function simpleBuildingMesh(engine: Engine, mesh: THREE.Mesh, roof: boolean, halfX: number, halfZ: number, plate: THREE.Texture) {
   const source = mesh.geometry;
   const geometry = new THREE.BufferGeometry();
   const position = source.getAttribute("position")!;
@@ -12,8 +12,9 @@ function simpleBuildingMesh(mesh: THREE.Mesh, roof: boolean, halfX: number, half
   if (roof) {
     const uv = new Float32Array(position.count * 2);
     for (let i = 0; i < position.count; i++) {
-      uv[i * 2] = (position.getX(i) / halfX) * 0.5 + 0.5;
-      uv[i * 2 + 1] = (position.getZ(i) / halfZ) * 0.5 + 0.5;
+      const at = engine.roofReads(source, i);
+      uv[i * 2] = (at.x / halfX) * 0.5 + 0.5;
+      uv[i * 2 + 1] = (at.z / halfZ) * 0.5 + 0.5;
     }
     geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
     return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map: plate, roughness: 0.9, side: THREE.DoubleSide }));
@@ -76,7 +77,7 @@ export async function exportGlb(engine: Engine, onStep?: (text: string) => void)
   onStep?.("Copio edifici");
   const buildings = new THREE.Group();
   buildings.name = "edifici";
-  for (const mesh of engine.buildingMeshes()) buildings.add(simpleBuildingMesh(mesh.mesh, mesh.roof, halfX, halfZ, plate));
+  for (const mesh of engine.buildingMeshes()) buildings.add(simpleBuildingMesh(engine, mesh.mesh, mesh.roof, halfX, halfZ, plate));
   scene.add(buildings);
 
   onStep?.("Pianto gli alberi");

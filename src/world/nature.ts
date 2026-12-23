@@ -469,7 +469,7 @@ export class Meadow {
         map: /* glsl */ `
           vec4 tex = texture2D(map, vMapUv);
           vec3 ground = texture2D(uPlate, vTuftUv).rgb;
-          if (uDeshadow > .5) { vec4 fillG = texture2D(uGain, vTuftUv); ground = mix(ground, pow(fillG.rgb, vec3(2.2)), fillG.a); }
+          if (uDeshadow > .5) { vec4 fillG = texture2D(uGain, vec2(clamp(vTuftUv.x, .001, .999) * .5, vTuftUv.y)); ground = mix(ground, pow(fillG.rgb, vec3(2.2)), fillG.a); }
           float g = dot(ground, vec3(.3, .6, .1));
           diffuseColor.a *= tex.a;
           diffuseColor.rgb = mix(ground, vec3(g * .8, g * 1.25, g * .42), .4) * mix(.75, 1.5, vTuftH * 2.) * tex.rgb;

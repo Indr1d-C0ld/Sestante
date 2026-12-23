@@ -1,10 +1,11 @@
-import type { PlateRef, PlateVersion, StereoSummary } from "../core/types.ts";
-import type { StereoInput, StereoResult } from "../vision/stereo.ts";
+import { plateKey, poseFor, shotOf, type PlatePart, type PlatePose, type PlateRef, type PlateVersion, type StereoSummary } from "../core/types.ts";
+import { FOUND_NEEDED, LEAST_PART, type StereoInput, type StereoResult } from "../vision/stereo.ts";
 import type { StereoReply } from "../vision/stereoWorker.ts";
-import { fillRing } from "../vision/analyze.ts";
+import { api, scaleCanvas } from "../core/api.ts";
+import { fillRing, layOnRoofs } from "../vision/analyze.ts";
 import { FIXED_SOURCES } from "../vision/laser.ts";
 import type { Engine } from "../world/engine.ts";
-import { readPlate, type Building } from "./load.ts";
+import { readPlate, type Building, type interpretPlate } from "./load.ts";
 
 /** Side of a cell and of the largest square read at once, metres. Beyond it memory and time grow without better heights. */
 const CELL = 0.4;
@@ -40,10 +41,46 @@ const before = new WeakMap<Building, Before>();
 
 const original = (b: Building): Before => before.get(b) ?? b;
 
+/** Seams of the plates, three questions at a time: the service slows down with more. A plate whose answer never comes stays whole. */
+async function seamsOf(engine: Engine, rows: PlateVersion[], onDone: (done: number) => void, signal: AbortSignal) {
+  const out = new Array<PlatePart[] | null>(rows.length).fill(null);
+  let [next, done] = [0, 0];
+  const ask = async () => {
+    while (next < rows.length && !signal.aborted) {
+      const i = next++;
+      out[i] = await api.parts(rows[i]!.release, engine.data.spec.bbox, engine.data.spec.zoom).catch(() => null);
+      onDone(++done);
+    }
+  };
+  await Promise.all([ask(), ask(), ask()]);
+  signal.throwIfAborted();
+  return out;
+}
+
+/** Which photograph each cell of a grid shows, as the plate is published. Cells no contour claims get the number after the last. */
+function labelParts(parts: PlatePart[], west: number, north: number, cell: number, w: number, h: number) {
+  const label = new Uint8Array(w * h).fill(parts.length);
+  parts.forEach((part, i) => {
+    const mask = new Uint8Array(w * h);
+    fillRing(mask, { w, h }, part.rings.map((ring) => ring.map((v, j) => (v - (j % 2 ? north : west)) / cell)));
+    for (let k = 0; k < label.length; k++) if (mask[k]) label[k] = i;
+  });
+  return label;
+}
+
+/** Whether two releases were sewn from the same photographs along the same lines. */
+function sameSeams(a: PlatePart[], b: PlatePart[], halfX: number, halfZ: number) {
+  if (a.length !== b.length || a.some((part, i) => shotOf(part.capture) !== shotOf(b[i]!.capture))) return false;
+  const [one, two] = [a, b].map((parts) => labelParts(parts, -halfX, -halfZ, 4, Math.ceil(halfX / 2), Math.ceil(halfZ / 2)));
+  return one!.reduce((s, v, k) => s + (v === two![k] ? 1 : 0), 0) > one!.length * 0.98;
+}
+
 export async function measureStereo(
   engine: Engine,
   versions: PlateVersion[],
   cache: Map<string, HTMLCanvasElement>,
+  /** The map as it came, and the grid the plates are analysed on. */
+  ctx: Pick<Parameters<typeof interpretPlate>[2], "footprints" | "grid"> | null,
   onStep: (text: string, share: number) => void,
   signal: AbortSignal,
 ): Promise<StereoSummary> {
@@ -59,27 +96,66 @@ export async function measureStereo(
   const small = document.createElement("canvas");
   small.width = w;
   small.height = h;
-  const ctx = small.getContext("2d", { willReadFrequently: true })!;
-  ctx.imageSmoothingQuality = "high";
+  const pen = small.getContext("2d", { willReadFrequently: true })!;
+  pen.imageSmoothingQuality = "high";
   const plates: StereoInput["plates"] = [];
+  // A plate may already be read shifted, and the map may lie on the roofs: what a pose needs is the ground against the map itself.
+  const moved: { x: number; z: number }[] = [];
+  const poses: (PlatePose | null)[] = [];
+  const canvases = new Map<string, HTMLCanvasElement>();
+  onStep("Chiedo a Esri se le riprese sono cucite da più fotografie", 0);
+  const seams = await seamsOf(engine, rows, (done) => onStep(`Chiedo a Esri se le riprese sono cucite da più fotografie: ${done} di ${rows.length}`, (done / rows.length) * 0.1), signal);
+  // The same photograph is published again and again: the plate in use may be another release of the one compared, and has
+  // the same parts only if it was sewn the same way.
+  const same = await Promise.all(rows.map(async (row, i) => {
+    if (!seams[i]?.length) return [];
+    const releases = new Set([engine.data.plate.ref, engine.plate.ref].flatMap((ref) => (ref.kind === "wayback" && ref.release !== row.release && shotOf(ref.capture) === shotOf(row.capture) ? [ref.release] : [])));
+    const out: number[] = [];
+    for (const release of releases) {
+      const other = await api.parts(release, engine.data.spec.bbox, engine.data.spec.zoom).catch(() => null);
+      if (other && sameSeams(seams[i]!, other, p.halfX, p.halfZ)) out.push(release);
+    }
+    return out;
+  }));
+  signal.throwIfAborted();
+  /** Share of the box in photographs the square does not reach. */
+  const unseen = new Array<number>(rows.length).fill(0);
   for (const [i, row] of rows.entries()) {
     signal.throwIfAborted();
     const date = row.capture!.date!;
-    onStep(`Sviluppo la ripresa del ${date} (${i + 1} di ${rows.length})`, (i / rows.length) * 0.3);
+    onStep(`Sviluppo la ripresa del ${date} (${i + 1} di ${rows.length})`, 0.1 + (i / rows.length) * 0.2);
     const ref: PlateRef = { kind: "wayback", release: row.release, published: row.published, capture: row.capture };
     const key = `wb-${row.release}`;
-    let canvas = cache.get(key);
+    const parts = seams[i]?.length ? seams[i]! : null;
+    // A sewn plate is measured as it was published, even when it is already read with every part at its place.
+    const usual = poseFor(engine.data.spec, ref);
+    const pose = parts ? null : usual;
+    poses.push(pose);
+    moved.push({ x: engine.data.frame.x + (pose?.x ?? 0), z: engine.data.frame.z + (pose?.z ?? 0) });
+    let canvas = pose === usual ? cache.get(key) : undefined;
     if (!canvas) {
-      canvas = await readPlate(ref, engine.data.spec, () => undefined);
-      cache.set(key, canvas);
+      canvas = await readPlate(ref, pose === usual ? engine.data.spec : { ...engine.data.spec, poses: undefined }, () => undefined);
+      if (pose === usual) cache.set(key, canvas);
     }
+    canvases.set(key, canvas);
     const kx = canvas.width / (p.halfX * 2);
     const kz = canvas.height / (p.halfZ * 2);
-    ctx.drawImage(canvas, (west + p.halfX) * kx, (north + p.halfZ) * kz, spanX * kx, spanZ * kz, 0, 0, w, h);
-    const px = ctx.getImageData(0, 0, w, h).data;
+    pen.drawImage(canvas, (west + p.halfX) * kx, (north + p.halfZ) * kz, spanX * kx, spanZ * kz, 0, 0, w, h);
+    const px = pen.getImageData(0, 0, w, h).data;
     const lum = new Uint8Array(w * h);
     for (let k = 0; k < lum.length; k++) lum[k] = (px[k * 4]! + px[k * 4 + 1]! + px[k * 4 + 2]!) / 3;
-    plates.push({ key, date, lum });
+    if (!parts) {
+      plates.push({ key, date, lum });
+      continue;
+    }
+    const label = labelParts(parts, west, north, CELL, w, h);
+    const box = labelParts(parts, -p.halfX, -p.halfZ, 4, Math.ceil(p.halfX / 2), Math.ceil(p.halfZ / 2));
+    const share = (map: Uint8Array, part: number) => map.reduce((s, v) => s + (v === part ? 1 : 0), 0) / map.length;
+    parts.forEach((_, part) => {
+      const all = share(box, part);
+      if (all >= LEAST_PART && share(label, part) < LEAST_PART) unseen[i]! += all;
+    });
+    plates.push({ key, date, lum, parts: { label, dates: parts.map((part) => part.capture.date) } });
   }
   const toCell = (ring: number[]) => ring.map((v, i) => (i % 2 ? (v - north) / CELL : (v - west) / CELL));
   const footprints = engine.data.buildings
@@ -89,24 +165,45 @@ export async function measureStereo(
   const avoid = new Uint8Array(w * h);
   for (const area of engine.data.waterAreas) fillRing(avoid, { w, h }, area.rings.map(toCell));
   const input: StereoInput = { plates, w, h, cell: CELL, lat: p.lat0, lon: p.lon0, footprints, avoid };
+  const roofPlace = (key: string, pose: PlatePose | null) => {
+    if (!ctx) return {};
+    const { width, height, mpp } = ctx.grid;
+    const at = layOnRoofs(scaleCanvas(canvases.get(key)!, width, height).getContext("2d")!.getImageData(0, 0, width, height).data, width, height, ctx.footprints, mpp);
+    return { roofX: at.x + (pose?.x ?? 0), roofZ: at.z + (pose?.z ?? 0) };
+  };
   const result = await runStereo(input, (text, share) => onStep(text, 0.3 + share * 0.7), signal);
   return {
     at: new Date().toISOString(),
     applied: false,
     heights: Object.fromEntries(result.heights.filter((row) => row.sure).map((row) => [row.id, [Number(row.h.toFixed(2)), Number(stereoMargin(row.h, row.spread).toFixed(2))]])),
     roofs: result.heights.length,
-    plates: result.plates.map((row, i) => ({
+    plates: result.plates.map((row) => {
+      const i = plates.findIndex((plate) => plate.key === row.key);
+      const own = rows[i]!.capture;
+      // The same mosaic under another release has no contours of its own: those of its twin, with its own date.
+      const seam = row.part == null ? undefined : seams[row.seam ? plates.findIndex((plate) => plate.key === row.seam) : i]?.[row.part];
+      const piece = seam && (row.seam ? { capture: { ...own!, date: row.date }, rings: seam.rings } : seam);
+      return {
       key: row.key,
+      ...(piece ? { part: row.part, piece } : {}),
+      ...(unseen[i] ? { unseen: unseen[i] } : {}),
+      ...(piece && same[i]!.length ? { same: same[i] } : {}),
       date: row.date,
-      sensor: rows[i]!.capture?.sensor ?? null,
+      sensor: (piece ? piece.capture : own)?.sensor ?? null,
       leanX: row.leanX,
       leanZ: row.leanZ,
       shift: Math.hypot(row.shiftX, row.shiftZ),
+      groundX: row.shiftX + moved[i]!.x,
+      groundZ: row.shiftZ + moved[i]!.z,
+      found: row.found,
+      ...(row.found < FOUND_NEEDED ? roofPlace(row.key, poses[i]!) : {}),
       ratio: row.ratio,
       state: row.state,
       twin: row.twin ? (result.plates.find((o) => o.key === row.twin)?.date ?? null) : null,
       altitude: row.step?.altitude ?? null,
-    })),
+      };
+    }),
+    unasked: seams.filter((row) => !row).length,
     scale: result.scale,
     shadowScale: result.shadowScale,
     floorScale: result.floorScale,
@@ -167,7 +264,7 @@ export function applyStereo(engine: Engine, summary: StereoSummary) {
     b.height = to;
     b.source = "ombre e parallasse";
     b.range = [Math.max(1, to - margin), to + margin];
-    b.shots = summary.plates.length;
+    b.shots = countPlates(summary);
     b.confidence = Math.max(0.4, Math.min(0.9, 1 - margin / Math.max(4, to)));
     if (was.levels) b.levels = Math.max(1, Math.round((to - b.roofHeight) / 3.2));
   }
@@ -185,4 +282,44 @@ export function removeStereo(engine: Engine) {
     back++;
   }
   return back;
+}
+
+/** Whether one geometry describes the whole plate, so that its ground can be told from its roofs. */
+export const wholePlate = (row: StereoSummary["plates"][number]) => (row.found ?? 0) >= FOUND_NEEDED;
+
+/** The pose of every plate compared, to be read by from now on. Only what the comparison calls sound. */
+export function stereoPoses(summary: StereoSummary, versions: PlateVersion[]): Record<string, PlatePose> {
+  if (!summary.sound) return {};
+  const out: Record<string, PlatePose> = {};
+  for (const row of summary.plates) {
+    if (row.groundX == null || row.groundZ == null || row.found == null) continue;
+    // The photograph at the centre gives the plate its pose and its date; the others hang from it.
+    if (row.part) continue;
+    const others = summary.plates.filter((o) => o.key === row.key && o !== row);
+    const whole = [row, ...others].every(wholePlate) && (row.unseen ?? 0) < LEAST_PART;
+    const release = Number(row.key.replace("wb-", ""));
+    const version = versions.find((v) => v.release === release);
+    const ref: PlateRef = { kind: "wayback", release, published: version?.published ?? "", capture: version?.capture ?? null };
+    const pose: PlatePose = {
+      ...(whole ? { x: row.groundX, z: row.groundZ, leanX: row.leanX, leanZ: row.leanZ, source: "parallasse" } : { x: row.roofX ?? 0, z: row.roofZ ?? 0, leanX: 0, leanZ: 0, source: "tetti" }),
+      detail: `${countPlates(summary)} riprese a confronto, ${Math.round(row.found * 100)}% dei tetti ritrovati al loro posto${others.length ? `; cucita da ${others.length + 1} fotografie, le altre: ${others.map((o) => `${o.date ?? "senza data"} ${Math.round((o.found ?? 0) * 100)}%`).join(", ")}` : (row.unseen ?? 0) >= LEAST_PART ? "; una parte del riquadro viene da un'altra fotografia, fuori dalla zona misurata" : ""}`,
+      at: summary.at,
+      shot: shotOf(ref.capture),
+      ...(whole && others.length ? { parts: others.map((o) => ({ ...o.piece!, x: o.groundX!, z: o.groundZ!, leanX: o.leanX, leanZ: o.leanZ })) } : {}),
+    };
+    for (const one of [release, ...(row.same ?? [])]) out[plateKey({ ...ref, release: one })] = pose;
+  }
+  return out;
+}
+
+/** Plates compared: the parts of a sewn one count once. */
+export const countPlates = (summary: StereoSummary) => new Set(summary.plates.map((row) => row.key)).size;
+
+/** Metres between a compared plate's ground and the world's, as things stand now. */
+export function groundGap(engine: Engine, row: StereoSummary["plates"][number], versions: PlateVersion[]) {
+  if (row.groundX == null || row.groundZ == null) return row.shift;
+  const release = Number(row.key.replace("wb-", ""));
+  const plate = poseFor(engine.data.spec, { kind: "wayback", release, published: "", capture: versions.find((v) => v.release === release)?.capture ?? null });
+  const pose = (row.part && plate?.parts?.find((o) => shotOf(o.capture) === shotOf(row.piece?.capture))) || plate;
+  return Math.hypot(row.groundX - engine.data.frame.x - (pose?.x ?? 0), row.groundZ - engine.data.frame.z - (pose?.z ?? 0));
 }

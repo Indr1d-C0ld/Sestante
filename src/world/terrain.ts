@@ -21,6 +21,7 @@ const GROUND_FRAG = /* glsl */ `
   float dist = length(uCam - vW);
   float close = (1. - smoothstep(10., 70., dist)) * min(1., uDetail * 1.25);
   plateBlur = close * 1.6;
+  plateGround = 1.;
   vec3 albedo = plateAlbedo(vW.xz, cls);
   float near = (1. - smoothstep(25., 240., dist)) * uDetail;
   vec2 xz = vW.xz;

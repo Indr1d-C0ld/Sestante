@@ -232,8 +232,8 @@ export class GpuView {
     return out;
   }
 
-  /** plateAlbedo of PLATE_GLSL in TSL: plate, its time-travel twin, shadows lifted from the gain map, drape, and the far mosaic past the edge. */
-  plateAlbedo(p: Any, blur: Any) {
+  /** plateAlbedo of PLATE_GLSL in TSL: plate, its time-travel twin, shadows lifted from the gain map, drape, and the far mosaic past the edge. For the ground, also what stood behind leaning buildings. */
+  plateAlbedo(p: Any, blur: Any, ground = false) {
     const b = this.bridge;
     const half = b.value("uHalf");
     const uv = vec2(p.x.div(half.x), p.y.negate().div(half.y)).mul(0.5).add(0.5);
@@ -241,9 +241,14 @@ export class GpuView {
     const far = b.sample("uFarPlate", vec2(p.x, p.y.negate()).div(b.value("uFarHalf")).mul(0.5).add(0.5)).rgb;
     let c = b.sample("uPlate", uv, blur).rgb;
     c = mix(c, b.sample("uPlateB", uv, blur).rgb, b.value("uPlateMix"));
-    const fill = b.sample("uGain", uv);
+    const beside = vec2(uv.x.clamp(0.001, 0.999).mul(0.5), uv.y);
+    const fill = b.sample("uGain", beside);
     const lit = pow(fill.rgb, vec3(2.2));
     c = mix(c, lit.mul(c.mul(2.4).add(0.82)), fill.a.mul(0.97).mul(b.value("uDeshadow")));
+    if (ground) {
+      const hid = b.sample("uGain", beside.add(vec2(0.5, 0)));
+      c = mix(c, pow(hid.rgb, vec3(2.2)), hid.a.mul(b.value("uDeshadow")));
+    }
     const drape = b.sample("uDrape", uv);
     c = mix(c, drape.rgb, drape.a.mul(b.value("uDrapeMix")));
     return { albedo: select(inside, c, far), cls: b.sample("uClass", uv), inside };
@@ -262,7 +267,7 @@ export class GpuView {
     const dist = cameraPosition.sub(positionWorld).length();
     const detail = b.value("uDetail");
     const close = float(1).sub(smoothstep(10, 70, dist)).mul(detail.mul(1.25).min(1));
-    const { albedo, cls } = this.plateAlbedo(xz, close.mul(1.6));
+    const { albedo, cls } = this.plateAlbedo(xz, close.mul(1.6), true);
     const near = float(1).sub(smoothstep(25, 240, dist)).mul(detail);
     const water = cls.b.greaterThan(0.5);
 
@@ -304,7 +309,7 @@ export class GpuView {
     const wGreen = veg.mul(laid.oneMinus());
     const wEarth = max(float(1).sub(wRoad).sub(wHard).sub(wGreen), 0).mul(laid.oneMinus());
     // The plate still sets the tone, read wide so that cars and shadows melt into it.
-    const wide = dot(this.plateAlbedo(xz, float(5)).albedo as Any, vec3(0.3, 0.55, 0.15)) as Any;
+    const wide = dot(this.plateAlbedo(xz, float(5), true).albedo as Any, vec3(0.3, 0.55, 0.15)) as Any;
     const worn = nB.mul(0.24).add(nC.mul(0.16)).add(0.8);
     const tar = vec3(1, 1.01, 1.04).mul(wide.mul(0.34).add(0.032).clamp(0.045, 0.13)).mul(worn);
     const flag = vec3(1.03, 1, 0.95).mul(wide.mul(0.5).add(0.1).clamp(0.14, 0.34)).mul(worn);
@@ -351,8 +356,9 @@ export class GpuView {
     const b = this.bridge;
     const m = new MeshStandardNodeMaterial({ roughness: 0.88, metalness: 0, side: source.side });
     m.colorNode = Fn(() => {
-      const above = max(positionWorld.y.sub(attribute("aGround", "float")), 0);
-      const { albedo } = this.plateAlbedo(positionWorld.xz.add(b.value("uLean").mul(above)), float(0));
+      const stand = attribute("aGround", "vec3") as Any;
+      const above = max(positionWorld.y.sub(stand.x), 0);
+      const { albedo } = this.plateAlbedo(positionWorld.xz.add(b.value("uLeanOff")).add(b.value("uLean").add(stand.yz.mul(b.value("uLeanPart"))).mul(above)), float(0));
       const d = cameraPosition.sub(positionWorld).length();
       const n = b.sample("uNoise", positionWorld.xz.mul(0.47)).a;
       const { tone } = this.tiles(d);

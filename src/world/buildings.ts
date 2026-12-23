@@ -3,6 +3,7 @@ import type { CSM } from "three/addons/csm/CSM.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Building } from "../field/load.ts";
 import { familyId } from "../core/lidarParts.ts";
+import { pieceSeeing, type Piece } from "../core/parts.ts";
 import { PLATE_GLSL, PROJECT_GLSL, PROV_GLSL, shade } from "./shading.ts";
 import { distanceToRings, nearRectangle, STEEP_REACH, steepShape, surveyedRoof } from "../core/roofs.ts";
 import { cutFace, type Skeleton } from "../core/skeleton.ts";
@@ -60,6 +61,8 @@ function wallStyle(building: Building) {
   return 0;
 }
 
+type Stand = { x: number; z: number; h: number; start: number; end: number };
+
 class Sink {
   pos: number[] = [];
   norm: number[] = [];
@@ -68,6 +71,8 @@ class Sink {
   info: number[] = [];
   prov: number[] = [];
   ground: number[] = [];
+  /** Where each building stands, how tall, and its vertices: on a sewn plate another satellite may have seen it. */
+  stands: Stand[] = [];
   index: number[] = [];
   /** Source of the height and how sure it is, stamped on every vertex of the current building. */
   stamp: [number, number] = [0, 1];
@@ -81,7 +86,7 @@ class Sink {
     this.color.push(c.r, c.g, c.b);
     this.info.push(floorH, style, seed);
     this.prov.push(this.stamp[0], this.stamp[1]);
-    this.ground.push(this.groundY);
+    this.ground.push(this.groundY, 0, 0);
     return this.pos.length / 3 - 1;
   }
 
@@ -94,7 +99,8 @@ class Sink {
     g.setAttribute("aColor", new THREE.Float32BufferAttribute(this.color, 3));
     g.setAttribute("aInfo", new THREE.Float32BufferAttribute(this.info, 3));
     g.setAttribute("aProv", new THREE.Float32BufferAttribute(this.prov, 2));
-    g.setAttribute("aGround", new THREE.Float32BufferAttribute(this.ground, 1));
+    g.setAttribute("aGround", new THREE.Float32BufferAttribute(this.ground, 3));
+    g.userData.stands = this.stands;
     g.setIndex(this.index);
     g.computeBoundingSphere();
     return g;
@@ -552,7 +558,7 @@ const WALL_OUT = /* glsl */ `
 const ROOF_MAP = /* glsl */ `
   vec4 cls;
   // A leaning satellite saw this roof shifted by its height above the ground: read the plate where it saw it.
-  vec3 albedo = plateAlbedo(vW.xz + uLean * max(vW.y - vGround, 0.), cls);
+  vec3 albedo = plateAlbedo(vW.xz + uLeanOff + (uLean + vGround.yz * uLeanPart) * max(vW.y - vGround.x, 0.), cls);
   float dRoof = length(uCam - vW);
   float nR = texture2D(uNoise, vW.xz * .47).a;
   albedo *= mix(1., .85 + .3 * nR, (1. - smoothstep(15., 120., dRoof)) * uDetail);
@@ -560,6 +566,25 @@ const ROOF_MAP = /* glsl */ `
 `;
 
 const SOURCE_INDEX: Record<Building["source"], number> = { "OSM height": 0, "OSM piani": 1, "laser GEDI": 1, "ombre e parallasse": 2, "ombre multi-data": 2, ombra: 3, quartiere: 4, "tipo edilizio": 5, ripresa: 6, LiDAR: 1 };
+
+/**
+ * On a plate sewn from several photographs each building leans as the one that shows it, whole: aGround carries, after the
+ * ground level, how much more than the first photograph its roof leans. No pieces, no difference.
+ */
+export function leanRoofs(group: THREE.Object3D, pieces: Piece[]) {
+  group.traverse((child) => {
+    const geometry = (child as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+    const stands = geometry?.userData.stands as Stand[] | undefined;
+    const base = geometry?.getAttribute("aGround");
+    if (!stands?.length || !base) return;
+    for (const row of stands) {
+      const by = pieces[pieceSeeing(pieces, row.x, row.z, row.h)];
+      const [x, z] = by ? [by.x - pieces[0]!.x, by.y - pieces[0]!.y] : [0, 0];
+      for (let i = row.start; i < row.end; i++) base.setXYZ(i, base.getX(i), x, z);
+    }
+    base.needsUpdate = true;
+  });
+}
 
 export type BuildingGroup = { group: THREE.Group; walls: THREE.Mesh[]; roofs: THREE.Mesh[] };
 
@@ -586,6 +611,7 @@ export function buildBuildings(buildings: Building[], csm: CSM | null, cell = 26
     const c = centroid(outer);
     const bucket = bucketOf(c.x, c.z);
     bucket.walls.stamp = bucket.roofs.stamp = [SOURCE_INDEX[building.source], Math.max(0.15, Math.min(1, building.confidence))];
+    const roofStart = bucket.roofs.pos.length / 3;
     const yTop = building.top;
     // Steep roofs (mansards and the like) over a complex plan are drawn flat at the top: their surface subdivided over
     // long slivers rippled, and a mansard's top is nearly flat anyway.
@@ -634,6 +660,7 @@ export function buildBuildings(buildings: Building[], csm: CSM | null, cell = 26
     if ((shape === "flat" || !shape) && building.height > 5 && style !== 3 && outer.length / 2 <= 48) {
       addWalls(bucket.walls, outer, eave, eave + 0.55, color, floorH, 4, seed, false, eave - 3);
     }
+    bucket.roofs.stands.push({ x: c.x, z: c.z, h: building.height, start: roofStart, end: bucket.roofs.pos.length / 3 });
   }
 
   const wallMaterial = shade(
@@ -655,9 +682,9 @@ export function buildBuildings(buildings: Building[], csm: CSM | null, cell = 26
     new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0, envMapIntensity: 0.5, side: THREE.DoubleSide }),
     {
       key: "roofs",
-      vertexPars: "attribute vec2 aProv; attribute float aGround; varying vec2 vProv; varying float vGround;",
+      vertexPars: "attribute vec2 aProv; attribute vec3 aGround; varying vec2 vProv; varying vec3 vGround;",
       vertexBegin: "vProv = aProv; vGround = aGround;",
-      fragmentPars: `${PLATE_GLSL}\n${PROJECT_GLSL}\n${PROV_GLSL}\nvarying vec2 vProv;\nvarying float vGround;\nuniform vec2 uLean;`,
+      fragmentPars: `${PLATE_GLSL}\n${PROJECT_GLSL}\n${PROV_GLSL}\nvarying vec2 vProv;\nvarying vec3 vGround;\nuniform vec2 uLean, uLeanOff;\nuniform float uLeanPart;`,
       map: ROOF_MAP,
       afterNormal: LAYERS_NORMAL,
     },

@@ -1,5 +1,6 @@
 import { solveShotInstant, sunPosition } from "../core/solar.ts";
 import { castShadows } from "./bench.ts";
+import { pieceAt, pieceSeeing, type Piece } from "../core/parts.ts";
 
 /**
  * Reads the plate as a photo-interpreter would: shadows → sun → heights.
@@ -21,6 +22,11 @@ export type AnalysisInput = {
   water: number[][];
   osmTrees: { x: number; y: number; tags: Record<string, string> }[];
   register?: boolean;
+  /**
+   * The plate's lean, when its ground already lies on the map: pixels per metre of height, and the standing bodies with
+   * theirs. `owner` is the index in `footprints` of the outline a body belongs to, or −1.
+   */
+  lean?: { x: number; y: number; bodies: { rings: number[][]; h: number; owner: number }[]; /** The photographs of a sewn plate, the dated one first: each leans its own way, under the sun of its own day. */ pieces?: (Piece & { date?: string | null })[] } | null;
   /** Land cover from a neural network on the same grid, one FLAIR class per pixel (see server/landcover.ts). Optional. */
   landcover?: { classes: Uint8Array; provider: string; ms: number };
   /** Elevation resampled on the same grid, downscaled by `elevationStep`: water is flat, and the DEM knows it. */
@@ -45,7 +51,7 @@ export type HeightReading = { h: number | null; confidence: number; rays: number
 
 export type TreeHeightOrigin = "mappa" | "ombra" | "chioma" | "griglia" | "laser";
 
-export type TreeReading = { x: number; y: number; r: number; h: number; origin: TreeHeightOrigin; color: [number, number, number]; kind: number; source: "ripresa" | "osm"; species?: string };
+export type TreeReading = { x: number; y: number; r: number; h: number; origin: TreeHeightOrigin; color: [number, number, number]; kind: number; source: "ripresa" | "osm"; species?: string; /** Trunk in pixels, when the map gives it and the plate leans. */ foot?: { x: number; y: number } };
 
 export type FootprintEvidence = { edge: number; veg: number };
 
@@ -71,8 +77,10 @@ export type AnalysisResult = {
   classMap: Uint8Array;
   /** RGB holds what the ground would look like without baked shadows, A how much of it to use. */
   gainMap: Uint8Array;
+  /** Ground a leaning building covers on the plate: RGB what lies around it, A how much of it to use. Only for the ground, since roofs read those same pixels. */
+  hidden?: Uint8Array;
   /** `crownGround`: square metres of ground under 3D crowns, rebuilt from their surroundings. */
-  stats: { canopy: number; lawn: number; shadow: number; water: number; paved: number; crownGround: number; shadowRatioR: number; shadowRatioG: number; shadowRatioB: number };
+  stats: { canopy: number; lawn: number; shadow: number; water: number; paved: number; crownGround: number; hiddenGround?: number; shadowRatioR: number; shadowRatioG: number; shadowRatioB: number };
 };
 
 type Grid = { w: number; h: number };
@@ -112,7 +120,7 @@ function boxMean(table: Float64Array, { w, h }: Grid, x: number, y: number, r: n
   return sum / ((x1 - x0) * (y1 - y0));
 }
 
-export function fillRing(mask: Uint8Array, { w, h }: Grid, rings: number[][], value = 1) {
+export function fillRing(mask: Uint8Array | Int32Array, { w, h }: Grid, rings: number[][], value = 1) {
   let minY = Infinity;
   let maxY = -Infinity;
   for (const ring of rings) for (let i = 1; i < ring.length; i += 2) {
@@ -240,6 +248,13 @@ function coRegister(lum: Float32Array, grid: Grid, footprints: Footprint[], mpp:
   return { dx: applied ? best.dx : 0, dy: applied ? best.dy : 0, score: contrast, applied };
 }
 
+/** The same on a plate not analysed yet: metres that lay the map on its roofs, exactly as the analysis would. */
+export function layOnRoofs(rgba: Uint8ClampedArray, w: number, h: number, footprints: Footprint[], mpp: number) {
+  const lum = Float32Array.from({ length: w * h }, (_, i) => (0.299 * rgba[i * 4]! + 0.587 * rgba[i * 4 + 1]! + 0.114 * rgba[i * 4 + 2]!) / 255);
+  const { dx, dy } = coRegister(lum, { w, h }, footprints, mpp);
+  return { x: dx * mpp, z: dy * mpp };
+}
+
 /** Which way do shadows fall? For each direction, compares darkness on the side of objects facing away from it. */
 function shadowDirection(shadow: Uint8Array, object: Uint8Array, grid: Grid, pts: { x: number; y: number; nx: number; ny: number }[], mpp: number) {
   const { w, h } = grid;
@@ -308,9 +323,10 @@ export type ShadowRun = { length: number; rays: number; spread: number; floor: n
  * Shadow length of each footprint, in metres along the shadow direction. A ray's shadow is the stretch that is mostly dark:
  * a parked car or a pale kerb does not end it, and it may begin a little way out, where the plate's lean lays the roof over
  * the street. In a narrow street the shadow climbs the house opposite: that ray knows only that the shadow is at least as
- * long as the street is wide, so it sets a floor and is kept out of the length.
+ * long as the street is wide, so it sets a floor and is kept out of the length. `owner` (index + 1 of the outline whose
+ * leaning body covers a pixel) lets a ray pass over its own building's image, which says nothing about the ground beneath.
  */
-export function shadowHeights(shadow: Uint8Array, built: Uint8Array, grid: Grid, footprints: Footprint[], azimuth: number, mpp: number, water?: Uint8Array) {
+export function shadowHeights(shadow: Uint8Array, built: Uint8Array, grid: Grid, footprints: Footprint[], azimuth: number, mpp: number, water?: Uint8Array, owner?: Int32Array, reads: (index: number) => boolean = () => true) {
   const { w, h } = grid;
   const dx = Math.sin(azimuth);
   const dy = -Math.cos(azimuth);
@@ -320,7 +336,8 @@ export function shadowHeights(shadow: Uint8Array, built: Uint8Array, grid: Grid,
   const margin = 4 / mpp;
   const giveUp = 6 / mpp;
   const own = 1.5 / mpp;
-  for (const fp of footprints) {
+  for (const [index, fp] of footprints.entries()) {
+    if (!reads(index)) continue;
     const free: number[] = [];
     const stopped: number[] = [];
     let total = 0;
@@ -341,6 +358,7 @@ export function shadowHeights(shadow: Uint8Array, built: Uint8Array, grid: Grid,
           break;
         }
         const k = y * w + x;
+        if (owner && owner[k] === index + 1) continue;
         if (built[k] && s > own) {
           wall = s;
           break;
@@ -651,8 +669,44 @@ export function analyzePlate(input: AnalysisInput): AnalysisResult {
   // Mapped roads and roofs are known not to be vegetation: they show the plate's colour cast.
   const road = new Uint8Array(n);
   for (const item of input.roads) stampRoad(road, grid, item.pts, item.halfWidth);
+  // On a plate whose pose is known the outlines stand on the ground and every body is carried along the lean: what it
+  // covers there is neither street nor shadow, and its roof is found at the far end.
+  const lean = input.lean ?? null;
+  const pieces = lean?.pieces ?? [];
+  const sewn = pieces.length > 1;
+  /** Which photograph shows a body, by the middle of its outline, and how that one leans. */
+  const pieceOf = (ring: number[], height: number) => {
+    if (!sewn) return 0;
+    let [cx, cy] = [0, 0];
+    for (let i = 0; i < ring.length; i += 2) {
+      cx += (2 * ring[i]!) / ring.length;
+      cy += (2 * ring[i + 1]!) / ring.length;
+    }
+    return pieceSeeing(pieces, cx, cy, height);
+  };
+  const leanBy = (piece: number) => (sewn ? pieces[piece]! : lean!);
+  const leanAt = (x: number, y: number) => (sewn ? pieces[pieceAt(pieces, x, y)]! : lean!);
+  const owner = lean ? new Int32Array(n) : undefined;
+  if (lean && owner) {
+    for (const body of lean.bodies) {
+      const by = leanBy(pieceOf(body.rings[0]!, body.h));
+      const reach = Math.hypot(by.x, by.y) * body.h;
+      const steps = Math.max(1, Math.ceil(reach / 1.5));
+      for (let i = 0; i <= steps; i++) {
+        const t = (body.h * i) / steps;
+        fillRing(owner, grid, body.rings.map((ring) => ring.map((v, j) => v + t * (j % 2 ? by.y : by.x))), body.owner >= 0 ? body.owner + 1 : -1);
+      }
+    }
+  }
+  const tops = lean ? leanTops(input.footprints, lean.bodies) : null;
+  const shownBy = lean ? input.footprints.map((fp, i) => pieceOf(fp.rings[0]!, tops![i]!)) : null;
+  const seenAt = (fp: Footprint, i: number): Footprint => {
+    if (!lean) return fp;
+    const by = leanBy(shownBy![i]!);
+    return shiftFootprint(fp, by.x * tops![i]!, by.y * tops![i]!);
+  };
   const neutral = new Uint8Array(n);
-  for (const fp of input.footprints) fillRing(neutral, grid, fp.rings);
+  for (const [i, fp] of input.footprints.entries()) fillRing(neutral, grid, seenAt(fp, i).rings);
   // Asphalt only where no roof covers it.
   const asphaltMask = new Uint8Array(n);
   for (let k = 0; k < n; k++) {
@@ -661,18 +715,21 @@ export function analyzePlate(input: AnalysisInput): AnalysisResult {
   }
   const { lum, exg, shadow, veg, texture, shadowsWeak } = classifyPixels(rgba, grid, mpp, neutral, asphaltMask);
 
-  const registration = input.register === false ? { dx: 0, dy: 0, score: 0, applied: false } : coRegister(lum, grid, input.footprints, mpp);
+  const registration = input.register === false || lean ? { dx: 0, dy: 0, score: 0, applied: false } : coRegister(lum, grid, input.footprints, mpp);
   const footprints = registration.applied ? input.footprints.map((fp) => shiftFootprint(fp, registration.dx, registration.dy)) : input.footprints;
 
   const built = new Uint8Array(n);
   for (const fp of footprints) fillRing(built, grid, fp.rings);
+  if (owner) for (let k = 0; k < n; k++) if (owner[k]) built[k] = 1;
   const water = new Uint8Array(n);
   for (const ring of input.water) fillRing(water, grid, [ring]);
 
   markOpenWater(input, water, built, road, texture, lum);
 
   // Objects cast shadows: footprints when mapped, otherwise tree blobs act as gnomons.
-  let casterPts = footprints.flatMap((fp) => boundarySamples(fp, 2 / mpp));
+  // Those in another photograph of a sewn plate stood under another day's sun, read further on.
+  const ofThisDay = (index: number) => !shownBy?.[index];
+  let casterPts = footprints.flatMap((fp, i) => (ofThisDay(i) ? boundarySamples(fp, 2 / mpp) : []));
   const casterMask = new Uint8Array(built);
   if (casterPts.length < 150) {
     const canopy = new Uint8Array(n);
@@ -693,33 +750,39 @@ export function analyzePlate(input: AnalysisInput): AnalysisResult {
       }
     }
   }
-  const direction = shadowDirection(shadow, casterMask, grid, casterPts, mpp);
-  const sunAzimuthRead = (direction.azimuth + Math.PI) % (2 * Math.PI);
-  const shadowConfidence = Math.max(0, Math.min(1, direction.fit * 1.1)) * Math.min(1, direction.strength / 0.05) * Math.min(1, casterPts.length / 300);
+  const readSun = (points: typeof casterPts) => {
+    const direction = shadowDirection(shadow, casterMask, grid, points, mpp);
+    return {
+      azimuth: (direction.azimuth + Math.PI) % (2 * Math.PI),
+      trust: Math.max(0, Math.min(1, direction.fit * 1.1)) * Math.min(1, direction.strength / 0.05) * Math.min(1, points.length / 300),
+    };
+  };
+  const { azimuth: sunAzimuthRead, trust: shadowConfidence } = readSun(casterPts);
 
+  const datedSun = (date: string, azimuth: number, trust: number): SunReading => {
+    if (trust <= 0.15) return metadataSun(date, lat, lon, 0.25);
+    const shot = solveShotInstant(date, lat, lon, azimuth);
+    return shot && shot.error < (25 * Math.PI) / 180
+      ? { sunAzimuth: azimuth, altitude: shot.altitude, confidence: trust * (1 - shot.error / 0.5), method: "ombre+data", instant: shot.date.toISOString(), crossCheckAltitude: null, crossCheckSamples: 0 }
+      : metadataSun(date, lat, lon, trust * 0.3);
+  };
   let sun: SunReading;
   if (input.manualSun) {
     sun = { sunAzimuth: input.manualSun.azimuth, altitude: input.manualSun.altitude, confidence: 1, method: "manuale", instant: null, crossCheckAltitude: null, crossCheckSamples: 0 };
-  } else if (input.captureDate && shadowConfidence > 0.15) {
-    const shot = solveShotInstant(input.captureDate, lat, lon, sunAzimuthRead);
-    const plausible = shot && shot.error < (25 * Math.PI) / 180;
-    sun = plausible
-      ? { sunAzimuth: sunAzimuthRead, altitude: shot.altitude, confidence: shadowConfidence * (1 - shot.error / 0.5), method: "ombre+data", instant: shot.date.toISOString(), crossCheckAltitude: null, crossCheckSamples: 0 }
-      : metadataSun(input.captureDate, lat, lon, shadowConfidence * 0.3);
   } else if (input.captureDate) {
-    sun = metadataSun(input.captureDate, lat, lon, 0.25);
+    sun = datedSun(input.captureDate, sunAzimuthRead, shadowConfidence);
   } else {
     sun = { sunAzimuth: sunAzimuthRead, altitude: Math.max(0.35, 1.05 - Math.abs(lat) * 0.012), confidence: shadowConfidence * 0.4, method: shadowConfidence > 0.15 ? "ombre" : "stima", instant: null, crossCheckAltitude: null, crossCheckSamples: 0 };
   }
 
   const shadowAz = (sun.sunAzimuth + Math.PI) % (2 * Math.PI);
-  const rawHeights = shadowHeights(shadow, built, grid, footprints, shadowAz, mpp, water);
+  const rawHeights = shadowHeights(shadow, built, grid, footprints, shadowAz, mpp, water, owner, ofThisDay);
 
   // Buildings with a mapped height are ground truth: they check the solar geometry and rescue undated plates.
   const tanSamples: number[] = [];
-  for (const fp of footprints) {
+  for (const [i, fp] of footprints.entries()) {
     const raw = rawHeights[fp.id];
-    if (fp.tagHeight && raw && raw.rays >= 8 && raw.spread < 0.6) tanSamples.push(fp.tagHeight / raw.length);
+    if (ofThisDay(i) && fp.tagHeight && raw && raw.rays >= 8 && raw.spread < 0.6) tanSamples.push(fp.tagHeight / raw.length);
   }
   if (tanSamples.length >= 3) {
     const tan = percentile(tanSamples, 0.5);
@@ -740,15 +803,33 @@ export function analyzePlate(input: AnalysisInput): AnalysisResult {
   // With enough ground truth, its median ratio replaces pure geometry: it also absorbs satellite lean and mask bias.
   let tan = Math.tan(Math.max(0.09, sun.altitude));
   if (tanSamples.length >= 5) tan = percentile(tanSamples, 0.5);
+
+  // The other photographs of a sewn plate, each with the sun of its own day: the same reading, on the buildings it shows.
+  type Light = { shadowAz: number; tan: number; altitude: number; trust: number };
+  const lights: Light[] = [{ shadowAz, tan, altitude: sun.altitude, trust: sun.confidence }];
+  for (let piece = 1; piece < pieces.length; piece++) {
+    const mine = (index: number) => shownBy![index] === piece;
+    const read = readSun(footprints.flatMap((fp, i) => (mine(i) ? boundarySamples(fp, 2 / mpp) : [])));
+    const date = pieces[piece]!.date;
+    const own = date ? datedSun(date, read.azimuth, read.trust) : { ...sun, sunAzimuth: read.trust > 0.15 ? read.azimuth : sun.sunAzimuth, confidence: sun.confidence * 0.3 };
+    const away = (own.sunAzimuth + Math.PI) % (2 * Math.PI);
+    const runs = shadowHeights(shadow, built, grid, footprints, away, mpp, water, owner, mine);
+    Object.assign(rawHeights, runs);
+    const samples = footprints.flatMap((fp) => (fp.tagHeight && runs[fp.id] && runs[fp.id]!.rays >= 8 && runs[fp.id]!.spread < 0.6 ? [fp.tagHeight / runs[fp.id]!.length] : []));
+    lights.push({ shadowAz: away, tan: samples.length >= 5 ? percentile(samples, 0.5) : Math.tan(Math.max(0.09, own.altitude)), altitude: own.altitude, trust: own.confidence });
+  }
+  const lightOf = (index: number) => lights[shownBy?.[index] ?? 0]!;
+  const pieceMap = sewn ? new Uint8Array(n) : null;
+  for (let piece = 1; piece < pieces.length; piece++) fillRing(pieceMap!, grid, pieces[piece]!.rings!, piece);
   const heights: Record<string, HeightReading> = {};
   const roofTones: Record<string, [number, number, number]> = {};
   const evidence: Record<string, FootprintEvidence> = {};
   const offset = Math.max(1, 1.8 / mpp);
-  for (const fp of footprints) {
+  for (const [i, fp] of footprints.entries()) {
     let contrast = 0;
     let green = 0;
     let samples = 0;
-    for (const p of boundarySamples(fp, Math.max(1, 2 / mpp))) {
+    for (const p of boundarySamples(seenAt(fp, i), Math.max(1, 2 / mpp))) {
       const ix = Math.round(p.x - p.nx * offset);
       const iy = Math.round(p.y - p.ny * offset);
       const ox = Math.round(p.x + p.nx * offset);
@@ -761,21 +842,22 @@ export function analyzePlate(input: AnalysisInput): AnalysisResult {
     if (samples >= 6) evidence[fp.id] = { edge: contrast / samples, veg: green / samples };
   }
   const readHeights: number[] = [];
-  for (const fp of footprints) {
+  for (const [index, fp] of footprints.entries()) {
     const raw = rawHeights[fp.id];
+    const light = lightOf(index);
     heights[fp.id] = raw?.length
       ? {
-          h: Math.max(2.4, Math.min(320, raw.length * tan)),
-          confidence: Math.max(0.05, Math.min(1, raw.rays / 24) * Math.max(0.1, 1 - raw.spread) * Math.max(0.25, sun.confidence)),
+          h: Math.max(2.4, Math.min(320, raw.length * light.tan)),
+          confidence: Math.max(0.05, Math.min(1, raw.rays / 24) * Math.max(0.1, 1 - raw.spread) * Math.max(0.25, light.trust)),
           rays: raw.rays,
         }
       : { h: null, confidence: 0, rays: 0 };
     // Where shadows cannot be told from dark asphalt a reading is a hint: the neighbourhood's heights are the safer guess.
     if (shadowsWeak) heights[fp.id]!.confidence *= 0.4;
     // A floor must err low: of the sun's own slope and the one tuned on mapped heights, the gentler.
-    if (raw?.floor) heights[fp.id]!.atLeast = Math.min(320, raw.floor * Math.min(tan, Math.tan(Math.max(0.09, sun.altitude))));
-    if (raw?.length) readHeights.push(raw.length * tan);
-    const ring = fp.rings[0]!;
+    if (raw?.floor) heights[fp.id]!.atLeast = Math.min(320, raw.floor * Math.min(light.tan, Math.tan(Math.max(0.09, light.altitude))));
+    if (raw?.length) readHeights.push(raw.length * light.tan);
+    const ring = seenAt(fp, index).rings[0]!;
     let cx = 0;
     let cy = 0;
     const count = ring.length / 2;
@@ -799,20 +881,22 @@ export function analyzePlate(input: AnalysisInput): AnalysisResult {
     }
   }
 
-  const shadowWide = extendShadows(shadow, lum, exg, built, water, grid, footprints, heights, sun.sunAzimuth, Math.atan(tan), mpp);
+  const wide = lights.map((light) => extendShadows(shadow, lum, exg, built, water, grid, footprints, heights, (light.shadowAz + Math.PI) % (2 * Math.PI), Math.atan(light.tan), mpp));
+  const shadowWide = wide[0]!;
+  if (pieceMap) for (let k = 0; k < n; k++) shadowWide[k] = wide[pieceMap[k]!]![k]!;
 
   // Lawn or canopy: canopy is rough, dark or next to its own shadow.
   const canopyMask = new Uint8Array(n);
   const lawnMask = new Uint8Array(n);
   let canopyCount = 0;
   let lawnCount = 0;
-  const sdx = Math.sin(shadowAz);
-  const sdy = -Math.cos(shadowAz);
+  const away = lights.map((light) => [Math.sin(light.shadowAz), -Math.cos(light.shadowAz)] as const);
   const reach = Math.max(2, Math.round(3 / mpp));
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const k = y * w + x;
       if (!veg[k] || built[k] || water[k]) continue;
+      const [sdx, sdy] = away[pieceMap ? pieceMap[k]! : 0]!;
       const nx = Math.round(x + sdx * reach);
       const ny = Math.round(y + sdy * reach);
       const nearShadow = nx >= 0 && ny >= 0 && nx < w && ny < h && shadow[ny * w + nx]!;
@@ -856,14 +940,28 @@ export function analyzePlate(input: AnalysisInput): AnalysisResult {
   // Small crowns are mostly not trees: under 2 m of radius the laser found something taller than 3 m beneath only one
   // in three, in four cities. They are dropped unless the network sees a tree there or the map puts one; the canopy
   // they covered was small, and the laser-checked cover changed by at most three points.
-  const trees = detectTrees(rgba, grid, mpp, canopyMask, shadow, built, shadowAz, tan, input.osmTrees).filter((tree) => {
+  // Each photograph of a sewn plate gives what stands on its own ground.
+  const perPiece = <T,>(read: (light: Light, by: { x: number; y: number } | null) => T[], at: (row: T) => { x: number; y: number }) =>
+    lights.flatMap((light, i) => {
+      const rows = read(light, lean && leanBy(i));
+      return sewn ? rows.filter((row) => pieceAt(pieces, at(row).x, at(row).y) === i) : rows;
+    });
+  const trees = perPiece(
+    (light, by) => detectTrees(rgba, grid, mpp, canopyMask, shadow, built, light.shadowAz, light.tan, input.osmTrees, by),
+    (tree) => ({ x: tree.x / mpp, y: tree.y / mpp }),
+  ).filter((tree) => {
     if (tree.source === "osm" || tree.r >= 2) return true;
     if (!cover || cover.length !== n) return false;
     const k = Math.min(h - 1, Math.max(0, Math.round(tree.y / mpp))) * w + Math.min(w - 1, Math.max(0, Math.round(tree.x / mpp)));
     const c = cover[k]!;
     return c === FLAIR.coniferous || c === FLAIR.deciduous || c === FLAIR.brushwood;
   });
-  const masses = input.footprints.length < 8000 ? detectMasses(rgba, grid, mpp, shadow, built, veg, road, water, lum, shadowAz, tan) : [];
+  const masses = input.footprints.length < 8000 ? perPiece((light) => detectMasses(rgba, grid, mpp, shadow, built, veg, road, water, lum, light.shadowAz, light.tan), (mass) => ({ x: mass.ring[0]!, y: mass.ring[1]! })) : [];
+  // An unmapped body was outlined on its roof: its walls stand back along the lean.
+  if (lean) for (const mass of masses) {
+    const by = leanAt(mass.ring[0]!, mass.ring[1]!);
+    mass.ring = mass.ring.map((v, i) => v - mass.h * (i % 2 ? by.y : by.x));
+  }
 
   // Per-channel ratio between sunlit and shadowed ground: it undoes both the darkening and the blue cast.
   let lit = [0, 0, 0];
@@ -881,6 +979,7 @@ export function analyzePlate(input: AnalysisInput): AnalysisResult {
     }
   }
   const ratio = [1, 1, 1].map((_, c) => (shadeN > 50 && litN > 50 ? Math.max(1, Math.min(7.5, lit[c]! / litN / Math.max(4, shade[c]! / shadeN))) : 1)) as [number, number, number];
+  const litLum = litN > 50 ? (0.299 * lit[0]! + 0.587 * lit[1]! + 0.114 * lit[2]!) / litN / 255 : 0;
   lit = [];
   shade = [];
 
@@ -902,11 +1001,66 @@ export function analyzePlate(input: AnalysisInput): AnalysisResult {
     }
   }
   const hole = new Uint8Array(n);
-  for (let i = 0; i < n; i++) hole[i] = shadowWide[i]! || crowns[i]! ? 1 : 0;
+  // A dark gap inside a shadow is shadow too: a lit colour taken there would spread darkness over the whole street.
+  const shaded = Float32Array.from(shadowWide);
+  const shadedT = integral(shaded, grid);
+  const nearShade = Math.max(1, Math.round(2 / mpp));
+  const gap = new Uint8Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (!shaded[i] && !water[i] && lum[i]! < 0.7 * litLum && boxMean(shadedT, grid, x, y, nearShade) > 0.4) gap[i] = 1;
+  }
+  for (let i = 0; i < n; i++) hole[i] = shadowWide[i]! || gap[i]! || crowns[i]! ? 1 : 0;
+
+  // The strip of ground behind a leaning building shows its wall and roof. It is rebuilt from the open, sunlit ground
+  // around; a metre more is taken, about what the pose can be wrong by.
+  let hidden: Uint8Array | undefined;
+  let hiddenCount = 0;
+  if (lean) {
+    const covered = Float32Array.from(built);
+    const coveredT = integral(covered, grid);
+    const reach = Math.max(1, Math.round(1 / mpp));
+    const cover = new Float32Array(n);
+    const blind = new Uint8Array(hole);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const k = y * w + x;
+        cover[k] = water[k] ? 0 : Math.min(1, boxMean(coveredT, grid, x, y, reach) * 2.5);
+        // What is left in a narrow street is often the edge of a shadow: too dark to stand for the ground.
+        if (cover[k]! > 0 || lum[k]! < 0.6 * litLum) blind[k] = 1;
+      }
+    }
+    const around = pushPull(rgba, blind, grid);
+    const street = new Uint8Array(n);
+    for (const fp of footprints) fillRing(street, grid, fp.rings);
+    hidden = new Uint8Array(n * 4);
+    for (let k = 0; k < n; k++) {
+      if (built[k] && !street[k] && !water[k]) hiddenCount++;
+      if (!cover[k]) continue;
+      hidden[k * 4] = around[k * 4]!;
+      hidden[k * 4 + 1] = around[k * 4 + 1]!;
+      hidden[k * 4 + 2] = around[k * 4 + 2]!;
+      hidden[k * 4 + 3] = Math.round(cover[k]! * 255);
+    }
+    // Crowns were found where the plate shows them; from here on a tree is where its trunk is.
+    for (const tree of trees) {
+      const back = CROWN_AT * tree.h;
+      const by = leanAt(tree.x / mpp, tree.y / mpp);
+      const at = (t: number) => ({ x: tree.x / mpp - by.x * back * t, y: tree.y / mpp - by.y * back * t });
+      // A trunk is never indoors: short of the wall is as far as it goes.
+      const outside = [1, 0.75, 0.5, 0.25].find((t) => {
+        const p = at(t);
+        return !street[Math.max(0, Math.min(h - 1, Math.round(p.y))) * w + Math.max(0, Math.min(w - 1, Math.round(p.x)))];
+      });
+      const foot = tree.foot ?? at(outside ?? 0);
+      tree.x = foot.x * mpp;
+      tree.y = foot.y * mpp;
+    }
+  }
 
   // Shadows are filled from their sunlit surroundings: below the noise floor a dark pixel holds no colour worth amplifying.
   const soft = new Float32Array(n);
-  for (let i = 0; i < n; i++) soft[i] = (shadowWide[i]! && !water[i]) || crowns[i] ? 1 : 0;
+  for (let i = 0; i < n; i++) soft[i] = (shadowWide[i]! && !water[i]) || (gap[i] && !built[i]) || crowns[i] ? 1 : 0;
   const softT = integral(soft, grid);
   const fill = pushPull(rgba, hole, grid);
   // A penumbra is about a metre wide: a hard mask edge would leave a dark rim on one side and a bright one on the other.
@@ -951,12 +1105,14 @@ export function analyzePlate(input: AnalysisInput): AnalysisResult {
     evidence,
     classMap,
     gainMap,
+    hidden,
     stats: {
       canopy: (canopyCount * mpp * mpp) | 0,
       lawn: (lawnCount * mpp * mpp) | 0,
       shadow: (shadowCount * mpp * mpp) | 0,
       water: (waterCount * mpp * mpp) | 0,
       crownGround: (crownCount * mpp * mpp) | 0,
+      ...(lean ? { hiddenGround: (hiddenCount * mpp * mpp) | 0 } : {}),
       paved: (pavedCount * mpp * mpp) | 0,
       shadowRatioR: ratio[0],
       shadowRatioG: ratio[1],
@@ -1164,6 +1320,22 @@ function metadataSun(date: string, lat: number, lon: number, confidence: number)
   return { sunAzimuth: pos.azimuth, altitude: Math.max(0.1, pos.altitude), confidence, method: "metadati", instant: when.toISOString(), crossCheckAltitude: null, crossCheckSamples: 0 };
 }
 
+/** Share of a tree's height at which its outline, seen from above, is widest. */
+const CROWN_AT = 0.65;
+
+/** Height each outline's roof is looked for at: its own body's, or the usual one where nothing is known. */
+function leanTops(footprints: Footprint[], bodies: { h: number; owner: number }[]) {
+  const usual = percentile(bodies.map((row) => row.h), 0.5);
+  const tops = footprints.map((fp) => fp.tagHeight ?? usual);
+  const seen = new Set<number>();
+  for (const { h, owner } of bodies) {
+    if (owner < 0) continue;
+    tops[owner] = seen.has(owner) ? Math.max(tops[owner]!, h) : h;
+    seen.add(owner);
+  }
+  return tops;
+}
+
 function detectTrees(
   rgba: Uint8ClampedArray,
   grid: Grid,
@@ -1174,6 +1346,7 @@ function detectTrees(
   shadowAz: number,
   tan: number,
   osmTrees: AnalysisInput["osmTrees"],
+  lean: { x: number; y: number } | null = null,
 ) {
   const { w, h } = grid;
   const dt = distanceTransform(canopy, grid);
@@ -1197,7 +1370,7 @@ function detectTrees(
   const sdy = -Math.cos(shadowAz);
   const maxR = 8.5 / mpp;
 
-  const addAt = (x: number, y: number, rPx: number, source: "ripresa" | "osm", tags?: Record<string, string>, filler = false) => {
+  const addAt = (x: number, y: number, rPx: number, source: "ripresa" | "osm", tags?: Record<string, string>, filler = false, foot?: { x: number; y: number }) => {
     let cr = 0;
     let cg = 0;
     let cb = 0;
@@ -1228,7 +1401,9 @@ function detectTrees(
       } else if (++gap > 2) break;
     }
     const rM = rPx * mpp;
-    const measured = tip * mpp * tan;
+    // On a leaning plate the crown is not above the trunk, and the shadow starts from the trunk.
+    const along = lean ? (lean.x * sdx + lean.y * sdy) * mpp * CROWN_AT * tan : 0;
+    const measured = (tip * mpp * tan) / Math.max(0.5, 1 - along);
     const tagged = Number.parseFloat(tags?.height ?? "");
     const treeH = Number.isFinite(tagged) && tagged > 0 ? tagged : tip > rPx ? Math.max(rM * 2.1, Math.min(rM * 5, measured)) : rM * 2.9;
     const leaf = tags?.leaf_type;
@@ -1244,6 +1419,7 @@ function detectTrees(
       kind,
       source,
       species: tags?.species ?? tags?.genus ?? tags?.["species:it"],
+      foot,
     });
     const m = Math.ceil(rPx * 0.9);
     for (let j = -m; j <= m; j++) {
@@ -1256,8 +1432,9 @@ function detectTrees(
   };
 
   for (const tree of osmTrees) {
-    const x = Math.round(tree.x);
-    const y = Math.round(tree.y);
+    // The map has the trunk: on a leaning plate the crown is a little further, at the height of a street tree.
+    const x = Math.round(tree.x + (lean ? lean.x * CROWN_AT * 9 : 0));
+    const y = Math.round(tree.y + (lean ? lean.y * CROWN_AT * 9 : 0));
     if (x < 0 || y < 0 || x >= w || y >= h || built[y * w + x]) continue;
     // A mapped tree often sits inside a crown the plate shows: borrow its radius.
     let best = 0;
@@ -1271,7 +1448,7 @@ function detectTrees(
     }
     const taggedCrown = Number.parseFloat(tree.tags.diameter_crown ?? "");
     const r = Number.isFinite(taggedCrown) && taggedCrown > 0 ? taggedCrown / 2 / mpp : Math.min(maxR, Math.max(2.4 / mpp, best));
-    addAt(x, y, r, "osm", tree.tags);
+    addAt(x, y, r, "osm", tree.tags, false, lean ? { x: tree.x, y: tree.y } : undefined);
   }
   for (const { k, d } of candidates) {
     if (taken[k] || trees.length > 9000) continue;

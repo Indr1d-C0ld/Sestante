@@ -7,13 +7,14 @@ import type { Building, FieldData, PlateState } from "../field/load.ts";
 import { terrainSampler } from "../field/load.ts";
 import { familyId } from "../core/lidarParts.ts";
 import { Soundscape } from "./audio.ts";
-import { buildBuildings } from "./buildings.ts";
+import { buildBuildings, leanRoofs } from "./buildings.ts";
+import type { Piece } from "../core/parts.ts";
 import { buildFences, buildProps, buildRibbons, buildWater, Precipitation, type PlacedProp } from "./details.ts";
 import { Forest, Meadow } from "./nature.ts";
 import { PostChain } from "./post.ts";
 import { WorldQuery, type Hit } from "./query.ts";
 import { makeGroundMaterials } from "./ground.ts";
-import { canvasTexture, dataTexture, makeNoiseTexture, shade, U } from "./shading.ts";
+import { canvasTexture, dataTexture, gainTexture, makeNoiseTexture, shade, U } from "./shading.ts";
 import type { Settings } from "./settings.ts";
 import { Aim } from "./aim.ts";
 import { buildFigure, poseFigure, type AltEgo, type Figure } from "./avatar.ts";
@@ -25,6 +26,9 @@ import { Sky } from "./sky.ts";
 import { Streets } from "./streets.ts";
 import { buildFarField, buildTerrain } from "./terrain.ts";
 import { GpuView } from "./gpu.ts";
+
+/** How a shot of the time travel leans, and its photographs when it is sewn. */
+export type ShotLean = { x: number; z: number; pieces: Piece[] } | null;
 
 export type Snapshot = {
   x: number;
@@ -121,6 +125,9 @@ export class Engine {
   private markerGroup = new THREE.Group();
   private sightGroup = new THREE.Group();
   private travelTextures: THREE.Texture[] = [];
+  private pieces: Piece[] = [];
+  private travelLeans: ShotLean[] = [];
+  private leanHome: [THREE.Vector2, THREE.Vector2, Piece[]] | null = null;
   /** A camera path takes over the eyes: the time machine's orbit, or a walk through saved studies. */
   cinema: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
   private posedFigures: Figure[] = [];
@@ -232,7 +239,7 @@ export class Engine {
     U.uHalf.value.set(data.projection.halfX, data.projection.halfZ);
     const aniso = this.maxAnisotropy();
     this.plateTexture = canvasTexture(this.plate.canvas, Math.min(12, aniso));
-    this.gainTexture = dataTexture(this.plate.analysis.gainMap, this.plate.analysis.width, this.plate.analysis.height);
+    this.gainTexture = gainTexture(this.plate.analysis.gainMap, this.plate.analysis.hidden, this.plate.analysis.width, this.plate.analysis.height);
     this.classTexture = dataTexture(this.plate.analysis.classMap, this.plate.analysis.width, this.plate.analysis.height);
     U.uPlate.value = this.plateTexture;
     U.uPlateB.value = this.plateTexture;
@@ -302,9 +309,19 @@ export class Engine {
     return this.gl ? this.gl.capabilities.getMaxAnisotropy() : 16;
   }
 
-  /** The satellite's lean, as a shift of the plate per metre of height (east, south): roofs read the plate where it saw them. */
-  setLean(x: number, z: number) {
+  /** The satellite's lean, as a shift of the plate per metre of height (east, south): roofs read the plate where it saw them. `from` is the height the shift counts from: the ground on a plate with a pose, the usual roof where the map was laid on the roofs. */
+  setLean(x: number, z: number, from = 0, pieces: Piece[] = []) {
     U.uLean.value.set(x, z);
+    U.uLeanOff.value.set(-x * from, -z * from);
+    U.uLeanPart.value = 1;
+    this.setPieces(pieces);
+  }
+
+  /** The photographs a sewn plate is made of: each roof leans as the one that shows it. */
+  private setPieces(pieces: Piece[]) {
+    if (pieces === this.pieces || (!pieces.length && !this.pieces.length)) return;
+    this.pieces = pieces;
+    for (const group of [this.buildingsGroup, this.massGroup]) if (group) leanRoofs(group, pieces);
   }
 
   /** The canvas the field is drawn on, whichever engine draws it. */
@@ -390,7 +407,20 @@ export class Engine {
 
   private streets: Streets | null = null;
 
+  /** Where a roof's vertex reads the plate: the point the satellite saw it at. */
+  roofReads(geometry: THREE.BufferGeometry, i: number) {
+    const at = geometry.getAttribute("position")!;
+    const base = geometry.getAttribute("aGround");
+    const up = base ? Math.max(0, at.getY(i) - base.getX(i)) : 0;
+    const part = base ? U.uLeanPart.value : 0;
+    return {
+      x: at.getX(i) + U.uLeanOff.value.x + (U.uLean.value.x + (part && part * base!.getY(i))) * up,
+      z: at.getZ(i) + U.uLeanOff.value.y + (U.uLean.value.y + (part && part * base!.getZ(i))) * up,
+    };
+  }
+
   /** Current building meshes for export: walls and roofs apart, since they carry different materials. */
+
   buildingMeshes() {
     const out: { mesh: THREE.Mesh; roof: boolean }[] = [];
     for (const group of [this.buildingsGroup, this.massGroup]) {
@@ -412,6 +442,7 @@ export class Engine {
     // On WebGPU each draw costs the processor more than the GPU time it saves by culling: one block for the whole box.
     const built = buildBuildings(this.data.buildings.filter((building) => !this.absent.has(familyId(building.id))), this.csm, this.gpu ? 1e6 : 260);
     this.buildingsGroup = built.group;
+    if (this.pieces.length) leanRoofs(built.group, this.pieces);
     this.world.add(built.group);
     this.syncCollisions();
   }
@@ -615,6 +646,7 @@ export class Engine {
     }
     const built = buildBuildings(this.plate.masses, this.csm, this.gpu ? 1e6 : 260);
     this.massGroup = built.group;
+    if (this.pieces.length) leanRoofs(built.group, this.pieces);
     this.world.add(built.group);
   }
 
@@ -628,7 +660,7 @@ export class Engine {
     this.fadeTarget = next;
     this.gainTexture.dispose();
     this.classTexture.dispose();
-    this.gainTexture = dataTexture(state.analysis.gainMap, state.analysis.width, state.analysis.height);
+    this.gainTexture = gainTexture(state.analysis.gainMap, state.analysis.hidden, state.analysis.width, state.analysis.height);
     this.classTexture = dataTexture(state.analysis.classMap, state.analysis.width, state.analysis.height);
     U.uGain.value = this.gainTexture;
     U.uClass.value = this.classTexture;
@@ -1338,7 +1370,7 @@ export class Engine {
   }
 
   /** The ground as a film: every shot on the GPU, and two neighbours mixed at any moment between them. */
-  travelStart(canvases: HTMLCanvasElement[]) {
+  travelStart(canvases: HTMLCanvasElement[], leans: ShotLean[] = []) {
     if (this.fadeTarget) {
       this.plateTexture.dispose();
       this.plateTexture = this.fadeTarget;
@@ -1347,6 +1379,8 @@ export class Engine {
       this.fadeTarget = null;
     }
     this.travelTextures = canvases.map((canvas) => canvasTexture(canvas, 8));
+    this.travelLeans = leans;
+    this.leanHome ??= [U.uLean.value.clone(), U.uLeanOff.value.clone(), this.pieces];
     // The shadow removal map belongs to one plate: on the others it would paint that plate's shadows.
     U.uDeshadow.value = 0;
   }
@@ -1359,12 +1393,28 @@ export class Engine {
     U.uPlate.value = this.travelTextures[i]!;
     U.uPlateB.value = this.travelTextures[i + 1]!;
     U.uPlateMix.value = f - i;
+    // Each shot leans its own way: roofs follow the pair on screen.
+    const [a, b] = [this.travelLeans[i], this.travelLeans[i + 1]];
+    if (!this.travelLeans.some(Boolean)) return;
+    const k = f - i;
+    const [sewnA, sewnB] = [!!a?.pieces.length, !!b?.pieces.length];
+    // Roofs hold one difference at a time: that of the sewn shot, as strong as the shot is; of two, the stronger's.
+    const near = sewnA && (!sewnB || k < 0.5) ? a! : sewnB ? b! : null;
+    this.setLean((a?.x ?? 0) * (1 - k) + (b?.x ?? 0) * k, (a?.z ?? 0) * (1 - k) + (b?.z ?? 0) * k, 0, near?.pieces);
+    U.uLeanPart.value = sewnA && sewnB ? Math.abs(1 - 2 * k) : near === a ? 1 - k : k;
   }
 
   travelEnd() {
     U.uPlate.value = this.plateTexture;
     U.uPlateMix.value = 0;
     U.uDeshadow.value = this.settings.deshadow ? 1 : 0;
+    if (this.leanHome) {
+      U.uLean.value.copy(this.leanHome[0]);
+      U.uLeanOff.value.copy(this.leanHome[1]);
+      U.uLeanPart.value = 1;
+      this.setPieces(this.leanHome[2]);
+      this.leanHome = null;
+    }
     for (const texture of this.travelTextures) texture.dispose();
     this.travelTextures = [];
   }

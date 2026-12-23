@@ -3,7 +3,8 @@ import { api, canvasBlob, imageCanvas, type LidarOffer, type PlacePhoto } from "
 import { measureLeg, SURVEY_CLASSES } from "../core/fieldwork.ts";
 import { compassName, formatLatLon } from "../core/geo.ts";
 import { sunPosition } from "../core/solar.ts";
-import { plateKey, plateLabel, type Expedition, type FieldSpec, type Hypothesis, type MapOverlay, type Note, type NoteKind, type PhotoPlacement, type Pin, type PlateRef, type PlateVersion, type SavedStudy } from "../core/types.ts";
+import { moveMarks, plateShift } from "../core/move.ts";
+import { leanOf, plateLabel, poseFor, type Expedition, type FieldSpec, type Hypothesis, type MapOverlay, type Note, type NoteKind, type PhotoPlacement, type Pin, type PlatePart, type PlatePose, type PlateRef, type PlateVersion, type SavedStudy } from "../core/types.ts";
 import type { ShadowPlate } from "../vision/shadowTest.ts";
 import { Engine, type Snapshot } from "../world/engine.ts";
 import { probeGpu } from "../world/gpuProbe.ts";
@@ -20,7 +21,7 @@ import { LayersPanel, type Drape } from "./LayersPanel.tsx";
 import { applyLidar, benchmark } from "./lidarTools.ts";
 import { SURVEY_PART } from "../core/lidarParts.ts";
 import { TimeTravel } from "./TimeTravel.tsx";
-import { absentIds, applyLaser, applyStrata, assessWorld, correctTrees, heightErrorsFrom, loadSpectrum, measureMass, plateDate, volumeOfBuilding } from "./research.ts";
+import { absentIds, applyLaser, applyStrata, assessWorld, correctTrees, heightErrorsFrom, loadSpectrum, measureMass, photographAt, plateDate, volumeOfBuilding } from "./research.ts";
 import { crownVolume, formatRange, formatVolume } from "../vision/volume.ts";
 import type { LaserAssessment } from "../vision/laser.ts";
 import { SourcesPanel } from "./SourcesPanel.tsx";
@@ -72,6 +73,19 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
   const [shutter, setShutter] = useState(0);
   const [versions, setVersions] = useState<PlateVersion[]>([]);
   const [plateBusy, setPlateBusy] = useState("");
+  // Contours of the photographs the open plate was sewn from, once Esri has told them.
+  const seams = useRef<{ release: number; parts: PlatePart[] }>({ release: 0, parts: [] });
+  const underfoot = (engine: Engine) => {
+    const { ref } = engine.plate;
+    return photographAt(engine.data.spec, ref, ref.kind === "wayback" && ref.release === seams.current.release ? seams.current.parts : [], engine.pos.x, engine.pos.z);
+  };
+  const askSeams = (engine: Engine, ref: PlateRef) => {
+    if (ref.kind !== "wayback") return;
+    const { release } = ref;
+    api.parts(release, engine.data.spec.bbox, engine.data.spec.zoom).then((parts) => {
+      if (engine.plate.ref.kind === "wayback" && engine.plate.ref.release === release) seams.current = { release, parts };
+    }).catch(() => undefined);
+  };
   const [changes, setChanges] = useState<ChangeCluster[]>([]);
   const [baseline, setBaseline] = useState<{ canvas: HTMLCanvasElement; label: string } | null>(null);
   const [shotInfo, setShotInfo] = useState<string | null>(null);
@@ -166,7 +180,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
         lon: s.lon,
         elev: s.y,
         heading: s.heading,
-        plate: plateLabel(engine.plate.ref),
+        plate: plateLabel(underfoot(engine)),
         weather: `${describeState(w)}, ${w.temp.toFixed(0)}°C, vento ${w.wind.toFixed(0)} m/s`,
         ...extra,
       };
@@ -186,7 +200,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
         const blob = await canvasBlob(canvas, "image/jpeg", 0.95);
         spec.plate.url = await api.uploadMedia(spec.id, blob, "jpg");
       }
-      const { data, rereadCtx } = await loadField(spec, (text) => live && setSteps((rows) => (rows[rows.length - 1] === text || /^Sviluppo la lastra: /.test(rows[rows.length - 1] ?? "") ? [...rows.slice(0, /^Sviluppo la lastra: /.test(rows[rows.length - 1] ?? "") ? -1 : rows.length), text] : [...rows, text]).slice(-9)), canvas, loadSettings().demSource, initial.terrainShift ?? null);
+      const { data, rereadCtx } = await loadField(spec, (text) => live && setSteps((rows) => (rows[rows.length - 1] === text || /^Sviluppo la lastra: /.test(rows[rows.length - 1] ?? "") ? [...rows.slice(0, /^Sviluppo la lastra: /.test(rows[rows.length - 1] ?? "") ? -1 : rows.length), text] : [...rows, text]).slice(-9)), canvas, loadSettings().demSource, initial.terrainShift ?? null, initial.stereo?.applied ? initial.stereo.heights : {});
       if (!live) return;
       setSteps((rows) => [...rows, "Costruisco il mondo"].slice(-9));
       await new Promise((resolve) => setTimeout(resolve, 30));
@@ -213,8 +227,9 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
         }
       }
       engine.setHypotheses(initial.hypotheses ?? []);
-      // A lean belongs to the plate it was set on: another plate starts upright.
-      if (initial.lean && initial.lean.plate === plateKey(data.plate.ref)) engine.setLean(initial.lean.x, initial.lean.z);
+      // A lean belongs to the plate it was set on: another plate has its own, or stands upright.
+      const lean = leanOf(initial, data.plate.ref);
+      engine.setLean(lean.x, lean.z, lean.from, lean.pieces);
       if (initial.treeModel) {
         correctTrees(engine.plate.trees, initial.treeModel);
         engine.refreshTrees();
@@ -273,6 +288,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
       for (const finding of fromStudio) addNote("confronto", finding.title, finding.text, {}, true);
       if (initial.studioFindings?.length) updateExpedition((e) => ({ ...e, studioFindings: undefined }));
       api.versions(data.projection.lat0, data.projection.lon0, Math.min(17, spec.zoom)).then((rows) => live && setVersions(rows)).catch(() => undefined);
+      askSeams(engine, data.plate.ref);
       setReady(true);
     })().catch((e: Error) => {
       console.error(e);
@@ -793,6 +809,29 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
   const setToolRef = useRef(setTool);
   setToolRef.current = setTool;
 
+  const onPoses = useCallback(
+    (poses: Record<string, PlatePose> | null, title: string, text: string) => {
+      const { id } = expRef.current.spec;
+      addNote("strumento", title, text, {}, true);
+      updateExpedition((e) => {
+        const spec = { ...e.spec, poses: poses ?? undefined };
+        // The marks follow the plate the expedition opens on, the one they were laid over.
+        return moveMarks({ ...e, spec, lean: null }, plateShift(poseFor(e.spec, spec.plate), poseFor(spec, spec.plate)));
+      });
+      // One beat, so that the change above is the one written; then the world is built again on it.
+      window.setTimeout(() => {
+        window.clearTimeout(saveTimer.current);
+        api
+          .saveExpedition(expRef.current)
+          .then(() => {
+            location.href = `${location.pathname}?spedizione=${id}`;
+          })
+          .catch((e: Error) => toast(e.message));
+      }, 60);
+    },
+    [addNote, toast, updateExpedition],
+  );
+
   const goToPlate = useCallback(
     async (row: PlateVersion) => {
       const engine = engineRef.current!;
@@ -813,6 +852,9 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
       const state = await interpretPlate(ref, canvasNew, ctx);
       correctTrees(state.trees, expRef.current.treeModel ?? null);
       engine.setPlate(state);
+      askSeams(engine, ref);
+      const lean = leanOf(expRef.current, ref);
+      engine.setLean(lean.x, lean.z, lean.from, lean.pieces);
       engine.refreshBuildings(absentIds(expRef.current.strata, plateDate(ref)));
       setPlateBusy("Confronto con la lastra precedente…");
       const mpp = (engine.data.projection.halfX * 2) / canvasNew.width;
@@ -1255,7 +1297,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
             <div className="mono small">{formatLatLon(snap.lat, snap.lon)}</div>
             <div className="mono small muted">
               quota {snap.y.toFixed(1)} m{snap.onRoof ? " · sul tetto" : ""}
-              {snap.drone ? ` · drone +${(snap.y - snap.ground).toFixed(0)} m` : ""} · {plateLabel(engine.plate.ref)}
+              {snap.drone ? ` · drone +${(snap.y - snap.ground).toFixed(0)} m` : ""} · {plateLabel(underfoot(engine))}
             </div>
           </div>
           <div className="hud-tr hud-card">
@@ -1833,6 +1875,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
                   onLidarReport={(lidarReport) => updateExpedition((e) => ({ ...e, lidarReport }), true)}
                   onBenchReport={(benchReport) => updateExpedition((e) => ({ ...e, benchReport }), true)}
                   onLean={(lean) => updateExpedition((e) => ({ ...e, lean }), true)}
+                  onPoses={onPoses}
                   onTerrainShift={(terrainShift) => {
                     // Into the state too, so that a save already queued cannot write the old value back.
                     updateExpedition((e) => ({ ...e, terrainShift }));

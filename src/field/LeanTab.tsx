@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type LidarOffer } from "../core/api.ts";
-import { plateKey, type PlateLean } from "../core/types.ts";
-import { describeLean, leanFrom } from "../vision/lean.ts";
+import { pieceSeeing } from "../core/parts.ts";
+import { leanOf, plateKey, poseFor, shotOf, type PlateLean, type PlatePose } from "../core/types.ts";
+import { describeLean, firmLean, leanFrom, usualRoof, type Lean } from "../vision/lean.ts";
 import type { LabProps } from "./LabPanel.tsx";
 import { measureLean } from "./lidarTools.ts";
 
@@ -13,9 +14,18 @@ const SPAN = 160;
  * against the roof outlines elsewhere, and always said which.
  */
 export function LeanTab(props: LabProps) {
-  const { engine, expedition, onLean, toast, addNote } = props;
+  const { engine, expedition, onLean, onPoses, toast, addNote } = props;
   const saved = expedition.lean && expedition.lean.plate === plateKey(engine.data.plate.ref) ? expedition.lean : null;
-  const start = describeLean(saved ?? { x: 0, z: 0 });
+  const pose = poseFor(engine.data.spec, engine.data.plate.ref);
+  const inUse = useMemo(() => leanOf({ spec: engine.data.spec, lean: saved }, engine.data.plate.ref), [engine, saved]);
+  const start = describeLean(inUse);
+  // The map laid on the roofs: outlines are already right at the usual height, and lean from there.
+  const usual = useMemo(() => (engine.data.frame.x || engine.data.frame.z || poseFor(engine.data.spec, engine.data.plate.ref)?.source === "tetti" ? usualRoof(engine.data.buildings) : 0), [engine]);
+  // Each photograph of a sewn plate keeps its own lean until the sliders are touched.
+  const pieces = inUse.pieces;
+  // A lean saved before this was known keeps the look it was set by.
+  const from = saved ? (saved.from ?? 0) : usual;
+  const [found, setFound] = useState<Lean | null>(null);
   const [tilt, setTilt] = useState(start.tilt);
   const [toward, setToward] = useState(start.toward);
   const [offers, setOffers] = useState<LidarOffer[] | null>(null);
@@ -50,15 +60,18 @@ export function LeanTab(props: LabProps) {
     ctx.drawImage(plate, cx - half, cz - half, half * 2, half * 2, 0, 0, out.width, out.height);
     const scale = out.width / (half * 2);
     const lean = leanFrom(tilt, toward);
+    const own = tilt === start.tilt && toward === start.toward ? pieces : [];
     ctx.strokeStyle = "#3df0ff";
     ctx.lineWidth = 1.2;
     for (const b of engine.data.buildings) {
       if (b.hidden) continue;
       const ring = b.rings[0]!;
       const eave = Math.max(0, b.height - b.roofHeight);
+      const by = own[pieceSeeing(own, ring[0]!, ring[1]!, b.height)];
+      const [lx, lz] = by ? [by.x, by.y] : [lean.x, lean.z];
       ctx.beginPath();
       for (let i = 0; i < ring.length; i += 2) {
-        const [x, y] = toPx(ring[i]! + lean.x * eave, ring[i + 1]! + lean.z * eave);
+        const [x, y] = toPx(ring[i]! + lx * (eave - from), ring[i + 1]! + lz * (eave - from));
         const sx = (x - (cx - half)) * scale;
         const sy = (y - (cz - half)) * scale;
         if (i === 0) ctx.moveTo(sx, sy);
@@ -67,15 +80,15 @@ export function LeanTab(props: LabProps) {
       ctx.closePath();
       ctx.stroke();
     }
-    engine.setLean(lean.x, lean.z);
-  }, [engine, tilt, toward]);
+    engine.setLean(lean.x, lean.z, from, own);
+  }, [engine, from, tilt, toward, start.tilt, start.toward, pieces]);
 
   useEffect(() => {
     draw();
   }, [draw]);
 
   const save = (source: PlateLean["source"], detail: string, lean = leanFrom(tilt, toward)) => {
-    const row: PlateLean = { x: lean.x, z: lean.z, source, detail, plate: plateKey(ref), at: new Date().toISOString() };
+    const row: PlateLean = { x: lean.x, z: lean.z, source, detail, plate: plateKey(ref), at: new Date().toISOString(), from: source === "LiDAR" ? usual : from };
     onLean(row);
     const said = describeLean(lean);
     addNote("strumento", "Inclinazione della ripresa", `${said.tilt.toFixed(1)}° verso ${said.toward.toFixed(0)}°, ${source === "LiDAR" ? `misurata sul rilievo laser: ${detail}` : "regolata a mano sui contorni dei tetti"}. I tetti leggono la foto nel punto in cui il satellite li ha visti.`);
@@ -90,10 +103,21 @@ export function LeanTab(props: LabProps) {
         const said = describeLean(lean);
         setTilt(said.tilt);
         setToward(said.toward);
+        setFound(lean);
         save("LiDAR", `${offer.name}, ${lean.edges} bordi, allineamento ${((lean.gain - 1) * 100).toFixed(0)}% migliore che senza inclinazione`, lean);
       })
       .catch((e: Error) => toast(e.message))
       .finally(() => setBusy(false));
+  };
+
+  // The survey sees the ground too, and stands where the map stood before it was laid on the roofs: what it finds is
+  // against the map itself. Off from the world as it is drawn now is another matter, since the world has been moved.
+  const ground = found && { x: found.shiftX + (pose?.x ?? 0), z: found.shiftZ + (pose?.z ?? 0) };
+  const off = found ? Math.hypot(found.shiftX - engine.data.frame.x, found.shiftZ - engine.data.frame.z) : 0;
+  const align = () => {
+    if (!found || !ground || !offer) return;
+    const row: PlatePose = { x: ground.x, z: ground.z, leanX: found.x, leanZ: found.z, source: "LiDAR", detail: offer.name, at: new Date().toISOString(), shot: shotOf(capture) };
+    onPoses({ ...engine.data.spec.poses, [plateKey(ref)]: row }, "Ripresa allineata a terra", `Il rilievo ${offer.name} ha trovato il suolo della ripresa ${off.toFixed(1)} m fuori dal mondo (due metà del riquadro concordano entro ${found.split!.toFixed(1)} m). La mappa ora resta ferma e la ripresa si legge spostata; i tetti la leggono più in là, secondo l'inclinazione.`);
   };
 
   return (
@@ -107,8 +131,25 @@ export function LeanTab(props: LabProps) {
         {aerial ? "È un'ortofoto aerea: l'inclinazione di solito è trascurabile." : "Se è una ripresa satellitare, l'inclinazione conta: a Parigi il rilievo laser l'ha misurata in 10°, a Londra in 16°."}
       </p>
       <p className="small">
-        {saved ? `In uso: ${describeLean(saved).tilt.toFixed(1)}° verso ${describeLean(saved).toward.toFixed(0)}°, ${saved.source === "LiDAR" ? `misurata sul rilievo (${saved.detail})` : saved.source === "parallasse" ? `trovata confrontando le riprese (${saved.detail})` : "regolata a mano"}.` : "Nessuna inclinazione salvata: i tetti leggono la foto in verticale."}
+        {saved ? `In uso: ${describeLean(saved).tilt.toFixed(1)}° verso ${describeLean(saved).toward.toFixed(0)}°, ${saved.source === "LiDAR" ? `misurata sul rilievo (${saved.detail})` : saved.source === "parallasse" ? `trovata confrontando le riprese (${saved.detail})` : "regolata a mano"}.` : pose?.source === "tetti" ? `Ripresa appoggiata ai tetti: non ha una sola geometria (${pose.detail}).` : pose ? `In uso: ${start.tilt.toFixed(1)}° verso ${start.toward.toFixed(0)}°, dall'allineamento a terra (${pose.source}, ${pose.detail}).` : "Nessuna inclinazione salvata: i tetti leggono la foto in verticale."}
       </p>
+      {pose?.parts && (
+        <p className="small">
+          È cucita da {pose.parts.length + 1} fotografie, ognuna con la sua inclinazione. Quella qui sopra è della fotografia al centro del riquadro{capture?.date ? `, del ${capture.date}` : ""};{" "}
+          {pose.parts.map((row) => {
+            const said = describeLean({ x: row.leanX, z: row.leanZ });
+            return `quella del ${row.capture.date ?? "giorno ignoto"} è inclinata di ${said.tilt.toFixed(1)}° verso ${said.toward.toFixed(0)}°`;
+          }).join(", ")}
+          . {saved ? "La regolazione salvata le sostituisce tutte." : "Se muovi i cursori, un'inclinazione sola varrà per tutte."} Il rilievo laser cerca una sola geometria, quindi qui non si può usare.
+        </p>
+      )}
+      {found && (
+        <p className="small">
+          {firmLean(found)
+            ? `Il rilievo vede anche il suolo: quello della ripresa sta ${off.toFixed(1)} m fuori dal mondo, e le due metà del riquadro concordano entro ${found.split!.toFixed(1)} m.${off < 0.8 ? " È già al suo posto, nei limiti della misura." : ""}`
+            : `Lo scarto a terra non si può misurare bene qui: ${found.split == null ? "i bordi sono troppo pochi per controllarlo su due metà del riquadro" : found.split > 2 ? `le due metà del riquadro danno risposte lontane ${found.split.toFixed(1)} m` : "i bordi della ripresa seguono poco quelli del rilievo"}. Resta la sola inclinazione.`}
+        </p>
+      )}
       <canvas ref={canvas} width={420} height={420} style={{ width: "100%", maxWidth: 420, imageRendering: "pixelated", border: "1px solid var(--line)" }} />
       <p className="small muted">La ripresa per {SPAN} m attorno a te. In azzurro i bordi dei tetti, alla quota della gronda, dove questa inclinazione li mette: sono giusti quando combaciano coi tetti della foto.</p>
       <label className="setting">
@@ -125,16 +166,29 @@ export function LeanTab(props: LabProps) {
         <button className="btn" onClick={() => save("a mano", "regolata sui contorni dei tetti")}>
           Salva a mano
         </button>
-        <button className="btn" disabled={!offer || busy} onClick={fromSurvey}>
+        <button className="btn" disabled={!offer || busy || !!pose?.parts} onClick={fromSurvey}>
           {busy ? "Misuro sul rilievo…" : "Misura sul rilievo LiDAR"}
         </button>
+        {found && firmLean(found) && off >= 0.8 && (
+          <button className="btn primary" onClick={align}>
+            Allinea la ripresa a terra e ricarica
+          </button>
+        )}
+        {pose && (
+          <button className="btn" onClick={() => onPoses(null, "Riprese come prima", "La mappa torna appoggiata ai tetti della ripresa in uso, e le riprese si leggono senza correzione.")}>
+            Togli l'allineamento
+          </button>
+        )}
         <button
           className="btn"
           onClick={() => {
-            setTilt(0);
-            setToward(0);
+            const home = leanOf({ spec: engine.data.spec }, ref);
+            const said = describeLean(home);
+            setTilt(said.tilt);
+            setToward(said.toward);
+            setFound(null);
             onLean(null);
-            engine.setLean(0, 0);
+            engine.setLean(home.x, home.z, home.from, home.pieces);
           }}
         >
           Azzera

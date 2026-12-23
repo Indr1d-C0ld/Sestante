@@ -1,7 +1,7 @@
 import { fillGaps as closeGaps } from "../vision/lidar.ts";
 import { api, scaleCanvas, stitchPlate } from "../core/api.ts";
 import { bestZoom, pointInRing, Projection, ringArea, type Bbox } from "../core/geo.ts";
-import type { FieldSpec, PlateRef, TerrainShift } from "../core/types.ts";
+import { piecesOf, poseFor, type FieldSpec, type PlatePose, type PlateRef, type TerrainShift } from "../core/types.ts";
 import type { AnalysisInput, AnalysisResult, Footprint, TreeHeightOrigin } from "../vision/analyze.ts";
 import type { WorkerReply } from "../vision/worker.ts";
 import { aboveLevels, STOREY_MIN, storeyHeight } from "../core/storeys.ts";
@@ -101,6 +101,8 @@ export type FieldData = {
   props: PointFeature[];
   places: PointFeature[];
   osmTrees: PointFeature[];
+  /** Metres the map was moved to lay it on the plate's roofs. Zero when the plates have a pose, and are moved instead. */
+  frame: { x: number; z: number };
   terrain: TerrainData;
   far: FarField | null;
   weather: LiveWeather | null;
@@ -204,13 +206,48 @@ function sourceOf(ref: PlateRef) {
   return null;
 }
 
+/** The other photographs of a sewn plate, each cut along its seam and read where its own ground shows the box. */
+async function layParts(canvas: HTMLCanvasElement, pose: PlatePose, source: string, spec: FieldSpec) {
+  const p = new Projection(spec.bbox);
+  const pen = canvas.getContext("2d")!;
+  const pieces = piecesOf(pose);
+  for (const [i, part] of pose.parts!.entries()) {
+    const nw = p.toLatLon(-p.halfX + part.x, -p.halfZ + part.z);
+    const se = p.toLatLon(p.halfX + part.x, p.halfZ + part.z);
+    const own = await stitchPlate({ n: nw.lat, w: nw.lon, s: se.lat, e: se.lon }, source, spec.zoom, () => undefined);
+    pen.save();
+    pen.beginPath();
+    for (const ring of pieces[i + 1]!.rings!) {
+      for (let j = 0; j < ring.length; j += 2) {
+        const [x, y] = [((ring[j]! + p.halfX) / (p.halfX * 2)) * canvas.width, ((ring[j + 1]! + p.halfZ) / (p.halfZ * 2)) * canvas.height];
+        if (j) pen.lineTo(x, y);
+        else pen.moveTo(x, y);
+      }
+      pen.closePath();
+    }
+    pen.clip("evenodd");
+    pen.drawImage(own.canvas, 0, 0, canvas.width, canvas.height);
+    pen.restore();
+  }
+}
+
+/** Develops a plate over the box. One whose pose is known is read where its ground shows that box, so that ground lies on the map. */
 export async function readPlate(ref: PlateRef, spec: FieldSpec, onStep: (text: string) => void, known?: HTMLCanvasElement) {
   const source = sourceOf(ref);
-  if (known) return known;
+  const pose = poseFor(spec, ref);
+  if (known && !pose) return known;
   if (source) {
-    const { canvas } = await stitchPlate(spec.bbox, source, spec.zoom, (done, total) => {
+    let bbox = spec.bbox;
+    if (pose) {
+      const p = new Projection(spec.bbox);
+      const nw = p.toLatLon(-p.halfX + pose.x, -p.halfZ + pose.z);
+      const se = p.toLatLon(p.halfX + pose.x, p.halfZ + pose.z);
+      bbox = { n: nw.lat, w: nw.lon, s: se.lat, e: se.lon };
+    }
+    const { canvas } = await stitchPlate(bbox, source, spec.zoom, (done, total) => {
       if (done % 8 === 0 || done === total) onStep(`Sviluppo la lastra: ${done}/${total} tessere`);
     });
+    if (pose?.parts?.length) await layParts(canvas, pose, source, spec);
     return canvas;
   }
   const upload = ref as Extract<PlateRef, { kind: "upload" }>;
@@ -222,7 +259,13 @@ export async function readPlate(ref: PlateRef, spec: FieldSpec, onStep: (text: s
   });
   const limit = 8192 / Math.max(image.naturalWidth, image.naturalHeight);
   const scale = Math.min(1, limit);
-  return scaleCanvas(image, Math.round(image.naturalWidth * scale), Math.round(image.naturalHeight * scale));
+  const canvas = scaleCanvas(image, Math.round(image.naturalWidth * scale), Math.round(image.naturalHeight * scale));
+  if (!pose) return canvas;
+  // An uploaded picture ends at the box: moved, it leaves a strip a few metres wide, where the unmoved picture shows.
+  const p = new Projection(spec.bbox);
+  const moved = scaleCanvas(canvas, canvas.width, canvas.height);
+  moved.getContext("2d")!.drawImage(canvas, (-pose.x / (p.halfX * 2)) * canvas.width, (-pose.z / (p.halfZ * 2)) * canvas.height);
+  return moved;
 }
 
 /** Reads one plate against the mapped world: same call for the first descent and for every jump through time. */
@@ -240,12 +283,19 @@ export async function interpretPlate(
     heightAt: (x: number, z: number) => number;
     elevation: Float32Array;
     elevationStep: number;
+    /** Where each plate stands, for those whose pose is known, and the bodies its lean carries over the ground. */
+    poseOf: (ref: PlateRef) => PlatePose | null;
+    bodies: { rings: number[][]; h: number; owner: number }[];
+    /** The map is the reference: a plate without a pose is read as it is, and does not move it. */
+    still: boolean;
   },
 ): Promise<PlateState> {
   const { projection: p, grid } = ctx;
+  const pose = ctx.poseOf(ref);
   const small = scaleCanvas(canvas, grid.width, grid.height);
   const rgba = small.getContext("2d")!.getImageData(0, 0, grid.width, grid.height).data;
   const capture = ref.kind === "tiles" ? null : ref.capture;
+  const toGrid = (ring: number[]) => ring.map((v, i) => (v + (i % 2 ? p.halfZ : p.halfX)) / grid.mpp);
   // Optional: the server's network, when installed. Asked first, because the analysis takes the raster away to its worker.
   const cover = await api.landcover(new Uint8ClampedArray(rgba), grid.width, grid.height);
   const analysis = await runAnalysis({
@@ -264,6 +314,8 @@ export async function interpretPlate(
     osmTrees: ctx.osmTrees,
     elevation: ctx.elevation,
     elevationStep: ctx.elevationStep,
+    register: ctx.still ? false : undefined,
+    lean: pose && pose.source !== "tetti" ? { x: pose.leanX / grid.mpp, y: pose.leanZ / grid.mpp, bodies: ctx.bodies, pieces: piecesOf(pose).map((row, i) => ({ x: row.x / grid.mpp, y: row.y / grid.mpp, rings: row.rings?.map(toGrid), date: i ? pose.parts![i - 1]!.capture.date : null })) } : null,
   });
   const offX = p.halfX;
   const offZ = p.halfZ;
@@ -471,7 +523,7 @@ async function otherDemGrid(projection: Projection, size: number, spacing: numbe
   return { heights: out, holes };
 }
 
-export async function loadField(spec: FieldSpec, onStep: (text: string) => void, knownCanvas?: HTMLCanvasElement, demSource: "terrarium" | "copernicus" | "nasadem" | "lidar" = "terrarium", terrainShift: TerrainShift | null = null): Promise<{ data: FieldData; rereadCtx: Parameters<typeof interpretPlate>[2] }> {
+export async function loadField(spec: FieldSpec, onStep: (text: string) => void, knownCanvas?: HTMLCanvasElement, demSource: "terrarium" | "copernicus" | "nasadem" | "lidar" = "terrarium", terrainShift: TerrainShift | null = null, roofs: Record<string, number[]> = {}): Promise<{ data: FieldData; rereadCtx: Parameters<typeof interpretPlate>[2] }> {
   const projection = new Projection(spec.bbox);
   const log: string[] = [];
 
@@ -714,6 +766,29 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
   for (let y = 0; y < elevH; y++) {
     for (let x = 0; x < elevW; x++) elevation[y * elevW + x] = heightAt((x + 0.5) * elevationStep * grid.mpp - projection.halfX, (y + 0.5) * elevationStep * grid.mpp - projection.halfZ);
   }
+  // What stands over the ground, for the plates that lean: the parts where the map has them, whole outlines elsewhere.
+  const outlines = pending.filter((item) => !item.isPart);
+  const inside = (ring: number[], outline: number[]) => {
+    let x = 0;
+    let z = 0;
+    for (let i = 0; i < ring.length; i += 2) {
+      x += ring[i]!;
+      z += ring[i + 1]!;
+    }
+    return pointInRing(x / (ring.length / 2), z / (ring.length / 2), outline);
+  };
+  const standing = pending
+    .filter((item) => !item.hidden)
+    .map((item) => ({ item, h: item.tagHeight ?? roofs[item.id]?.[0] ?? item.levelHeight }));
+  const told = standing.flatMap((row) => (row.h == null ? [] : [row.h])).sort((a, b) => a - b);
+  const bodies = standing.map(({ item, h }) => ({
+    rings: item.rings.map(toPx),
+    h: h ?? told[told.length >> 1] ?? 9,
+    owner: item.isPart ? outlines.findIndex((row) => inside(item.rings[0]!, row.rings[0]!)) : outlines.indexOf(item),
+  }));
+
+  // Once any plate has a pose the map is the reference, and stays still.
+  const still = Object.keys(spec.poses ?? {}).length > 0;
   const context = {
     elevation,
     elevationStep,
@@ -725,10 +800,16 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
     pxScale: 1 / grid.mpp,
     grid,
     heightAt,
+    poseOf: (ref: PlateRef) => poseFor(spec, ref),
+    bodies,
+    still,
   };
   const plate = await interpretPlate(spec.plate, canvas, context);
   const reading = plate.analysis;
   const shift = reading.registration;
+  const pose = context.poseOf(plate.ref);
+  if (pose?.source === "tetti") log.push(`Questa ripresa non ha una sola geometria (${pose.detail}): resta appoggiata ai tetti, e il suo suolo può stare qualche metro fuori posto.`);
+  else if (pose) log.push(`Ripresa letta ${Math.hypot(pose.x, pose.z).toFixed(1)} m più in là, dove il suo suolo combacia con la mappa (${pose.source}). La striscia di suolo coperta dagli edifici inclinati, ${reading.stats.hiddenGround ?? 0} m², è ricostruita dai dintorni.`);
   if (shift.applied) log.push(`Mappa e lastra co-registrate: spostamento ${shift.dx.toFixed(1)} m E, ${(-shift.dy).toFixed(1)} m N.`);
 
   const applyShift = (ring: number[]) => {
@@ -882,6 +963,7 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
       props: bundle.props.map(pointOf).map(shiftPoint).filter((prop) => inBox(prop.x, prop.z)),
       places: bundle.places.map(pointOf).map(shiftPoint),
       osmTrees,
+      frame: shift.applied ? { x: shift.dx, z: shift.dy } : { x: 0, z: 0 },
       terrain,
       far,
       weather,

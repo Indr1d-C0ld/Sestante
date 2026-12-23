@@ -1,6 +1,6 @@
 import type { Bbox } from "./geo.ts";
 import { tileXY } from "./geo.ts";
-import type { Capture, DownloadJob, Expedition, PlateVersion, TileSourceInfo } from "./types.ts";
+import type { Capture, DownloadJob, Expedition, PlatePart, PlateVersion, TileSourceInfo } from "./types.ts";
 import type { LaserShot } from "../vision/laser.ts";
 
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -91,6 +91,7 @@ export const api = {
   versions: (lat: number, lon: number, z = 17) => getJson<PlateVersion[]>(`/api/wayback/versions?lat=${lat}&lon=${lon}&z=${z}`),
   newestRelease: () => getJson<{ release: number; date: string }>("/api/wayback/newest"),
   capture: (release: number, lat: number, lon: number, z: number) => getJson<Capture | null>(`/api/wayback/capture?release=${release}&lat=${lat}&lon=${lon}&z=${z}`),
+  parts: (release: number, b: Bbox, z: number) => getJson<PlatePart[]>(`/api/wayback/parts?release=${release}&${boxQuery(b)}&z=${z}`),
   geocode: (q: string) => getJson<GeocodeHit[]>(`/api/geocode?q=${encodeURIComponent(q)}`),
   osm: <T,>(b: Bbox) => getJson<T>(`/api/osm?s=${b.s}&w=${b.w}&n=${b.n}&e=${b.e}`),
   weather: <T,>(lat: number, lon: number) => getJson<T>(`/api/weather?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`),

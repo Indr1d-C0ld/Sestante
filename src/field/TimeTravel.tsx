@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, canvasBlob } from "../core/api.ts";
-import type { Expedition, PlateRef, PlateVersion, SavedStudy, SavedVideo } from "../core/types.ts";
-import type { Engine } from "../world/engine.ts";
+import { piecesOf, poseFor, type Expedition, type PlateRef, type PlateVersion, type SavedStudy, type SavedVideo } from "../core/types.ts";
+import type { Engine, ShotLean } from "../world/engine.ts";
 import { saveFile } from "./exports.ts";
 import { readPlate } from "./load.ts";
 import { absentIds, plateDate } from "./research.ts";
@@ -17,7 +17,7 @@ type Props = {
 };
 
 type CameraMode = "ferma" | "orbita" | "studi";
-type Shot = { date: string; label: string; canvas: HTMLCanvasElement };
+type Shot = { date: string; label: string; canvas: HTMLCanvasElement; lean: ShotLean };
 type Pose = { x: number; y: number; z: number; yaw: number; pitch: number };
 
 const shrink = (canvas: HTMLCanvasElement, side = 2048) => {
@@ -83,16 +83,17 @@ export function TimeTravel({ engine, expedition, versions, plateCache, onClose, 
         if (!live) return;
         setLoading(`Sviluppo lo scatto ${index + 1} di ${picked.length}: ${date}`);
         const key = `wb-${row.release}`;
+        const ref: PlateRef = { kind: "wayback", release: row.release, published: row.published, capture: row.capture };
+        const pose = poseFor(engine.data.spec, ref);
         let canvas = plateCache.get(key);
         if (!canvas) {
-          const ref: PlateRef = { kind: "wayback", release: row.release, published: row.published, capture: row.capture };
           canvas = await readPlate(ref, engine.data.spec, () => undefined);
           plateCache.set(key, canvas);
         }
-        out.push({ date, label: date, canvas: shrink(canvas) });
+        out.push({ date, label: date, canvas: shrink(canvas), lean: pose && { x: pose.leanX, z: pose.leanZ, pieces: pose.parts ? piecesOf(pose) : [] } });
       }
       if (!live) return;
-      if (out.length >= 2) engine.travelStart(out.map((row) => row.canvas));
+      if (out.length >= 2) engine.travelStart(out.map((row) => row.canvas), out.map((row) => row.lean));
       setShots(out);
       setLoading("");
     })().catch((e: Error) => setLoading(`Scatti non raggiunti: ${e.message}`));
@@ -156,7 +157,8 @@ export function TimeTravel({ engine, expedition, versions, plateCache, onClose, 
     let frame = 0;
     const started = performance.now() - tRef.current * seconds * Math.max(1, shots.length - 1) * 1000;
     const tick = (now: number) => {
-      const value = (now - started) / (seconds * Math.max(1, shots.length - 1) * 1000);
+      // A frame's own time can come a little before the click that started the film.
+      const value = Math.max(0, (now - started) / (seconds * Math.max(1, shots.length - 1) * 1000));
       if (value >= 1) {
         apply(1);
         setT(1);
@@ -194,7 +196,7 @@ export function TimeTravel({ engine, expedition, versions, plateCache, onClose, 
     const place = expedition.spec.name;
     await new Promise<void>((resolve) => {
       const tick = (now: number) => {
-        const value = Math.min(1, (now - start) / duration);
+        const value = Math.max(0, Math.min(1, (now - start) / duration));
         apply(value);
         setT(value);
         // Render here rather than wait for the world's own frame: a WebGL picture can be read only right after it is drawn.

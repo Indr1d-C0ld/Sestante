@@ -23,6 +23,10 @@ export const U = {
   uDeshadow: { value: 1 },
   /** Shift of the plate per metre of height (east, south): the satellite's lean. Zero for orthophotos. */
   uLean: { value: new THREE.Vector2() },
+  /** Metres added to every roof's reading: minus the lean at the roof the map was laid on, when the plate has no pose. */
+  uLeanOff: { value: new THREE.Vector2() },
+  /** How much of each roof's own lean counts, on a plate sewn from more photographs: all of it, less while two shots cross-fade. */
+  uLeanPart: { value: 1 },
   uDetail: { value: 0.8 },
   uGrid: { value: 0 },
   uCam: { value: new THREE.Vector3() },
@@ -139,6 +143,8 @@ uniform float uPlateMix, uDeshadow, uDetail, uGrid, uFarHalf, uDrapeMix;
 uniform vec3 uCam;
 // Raised near the eye by the ground: a pixel a third of a metre wide is a blot at arm's length, not a detail.
 float plateBlur = 0.;
+// Set by the ground: what a leaning building hides there is rebuilt, while the building's own roof reads those very pixels.
+float plateGround = 0.;
 vec3 plateAlbedo(vec2 p, out vec4 cls) {
   vec2 uv = vec2(p.x / uHalf.x, -p.y / uHalf.y) * .5 + .5;
   if (uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1.) {
@@ -150,10 +156,16 @@ vec3 plateAlbedo(vec2 p, out vec4 cls) {
   if (uPlateMix > .001) c = mix(c, texture2D(uPlateB, uv, plateBlur).rgb, uPlateMix);
   cls = texture2D(uClass, uv);
   if (uDeshadow > .5) {
-    vec4 fill = texture2D(uGain, uv);
+    // Two rasters side by side: the lifted shadows, and the ground behind leaning buildings.
+    vec2 half1 = vec2(clamp(uv.x, .001, .999) * .5, uv.y);
+    vec4 fill = texture2D(uGain, half1);
     vec3 lit = pow(fill.rgb, vec3(2.2));
     // A trace of the dark plate survives, so curbs and manholes in shadow do not vanish altogether.
     c = mix(c, lit * (.82 + c * 2.4), fill.a * .97);
+    if (plateGround > .5) {
+      vec4 hid = texture2D(uGain, half1 + vec2(.5, 0.));
+      c = mix(c, pow(hid.rgb, vec3(2.2)), hid.a);
+    }
   }
   if (uDrapeMix > .001) {
     vec4 d = texture2D(uDrape, uv);
@@ -296,4 +308,15 @@ export function dataTexture(data: Uint8Array, width: number, height: number) {
   texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
   texture.needsUpdate = true;
   return texture;
+}
+
+/** The gain map and, beside it, the ground hidden by leaning buildings: one texture, since the ground's shader is short of slots. */
+export function gainTexture(gain: Uint8Array, hidden: Uint8Array | undefined, width: number, height: number) {
+  const both = new Uint8Array(width * 2 * height * 4);
+  for (let y = 0; y < height; y++) {
+    const from = y * width * 4;
+    both.set(gain.subarray(from, from + width * 4), from * 2);
+    if (hidden) both.set(hidden.subarray(from, from + width * 4), from * 2 + width * 4);
+  }
+  return dataTexture(both, width * 2, height);
 }

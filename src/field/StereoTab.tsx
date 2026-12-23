@@ -1,9 +1,9 @@
 import { useMemo, useRef, useState } from "react";
-import { plateKey, type StereoSummary } from "../core/types.ts";
+import type { StereoSummary } from "../core/types.ts";
 import { describeLean } from "../vision/lean.ts";
 import type { LabProps } from "./LabPanel.tsx";
 import { absentIds, plateDate } from "./research.ts";
-import { applyStereo, measureStereo, removeStereo, stereoChanges, stereoPlates, WINDOW } from "./stereoTools.ts";
+import { applyStereo, countPlates, groundGap, measureStereo, removeStereo, stereoChanges, stereoPlates, stereoPoses, wholePlate, WINDOW } from "./stereoTools.ts";
 
 const STATES: Record<StereoSummary["plates"][number]["state"], string> = {
   usata: "dà la misura",
@@ -21,7 +21,7 @@ const middle = (values: number[]) => [...values].sort((a, b) => a - b)[values.le
  * Heights from the plates alone. Every satellite looked from its own side, so between two plates each roof moves in
  * proportion to its height; the shadows, with the sun of each date, turn the proportion into metres.
  */
-export function StereoTab({ engine, expedition, versions, plateCache, onStereo, onLean, addNote, toast, onClose }: LabProps) {
+export function StereoTab({ engine, expedition, versions, plateCache, rereadCtx, onStereo, onPoses, addNote, toast, onClose }: LabProps) {
   const summary = expedition.stereo ?? null;
   const [progress, setProgress] = useState<{ text: string; share: number } | null>(null);
   const [error, setError] = useState("");
@@ -30,7 +30,16 @@ export function StereoTab({ engine, expedition, versions, plateCache, onStereo, 
   const changes = useMemo(() => (summary ? stereoChanges(engine, summary) : []), [engine, summary]);
   const moved = changes.map((row) => Math.abs(row.to - row.was.height));
   const largest = [...changes].sort((a, b) => Math.abs(b.to - b.was.height) - Math.abs(a.to - a.was.height)).slice(0, 6);
-  const current = summary?.plates.find((row) => engine.plate.ref.kind === "wayback" && row.key === `wb-${engine.plate.ref.release}`) ?? null;
+  const poses = useMemo(() => (summary ? stereoPoses(summary, versions) : {}), [summary, versions]);
+  const gaps = summary?.plates.map((row) => groundGap(engine, row, versions)) ?? [];
+  // What a plate without a single geometry shows of its ground is not to be trusted, nor counted.
+  const whole = summary?.plates.map(wholePlate) ?? [];
+  const off = middle(gaps.filter((_, i) => whole[i]));
+  const laid = summary?.plates.filter((row) => !row.part && poses[row.key.replace("wb-", "wayback:")]?.source === "tetti") ?? [];
+  const seamed = new Set(summary?.plates.filter((row) => row.piece).map((row) => row.key)).size;
+  const open = engine.plate.ref.kind === "wayback" ? `wb-${engine.plate.ref.release}` : "";
+  const aligned = Object.values(engine.data.spec.poses ?? {}).some((row) => row.source === "parallasse");
+  const alignable = summary?.sound === true && Object.values(poses).some((row) => row.source === "parallasse") && off > 0.8;
   const redraw = () => engine.refreshBuildings(absentIds(expedition.strata, plateDate(engine.plate.ref)));
 
   const run = async () => {
@@ -39,14 +48,14 @@ export function StereoTab({ engine, expedition, versions, plateCache, onStereo, 
     setError("");
     try {
       if (removeStereo(engine)) redraw();
-      const found = await measureStereo(engine, versions, plateCache, (text, share) => setProgress({ text, share }), abort.signal);
+      const found = await measureStereo(engine, versions, plateCache, rereadCtx, (text, share) => setProgress({ text, share }), abort.signal);
       onStereo(found);
       const twins = found.plates.filter((row) => row.twin && row.state === "data");
       addNote(
         "sistema",
         found.sound ? "Altezze da ombre e parallasse" : "Ombre e parallasse: qui non bastano",
-        `${found.plates.length} riprese confrontate, ${Object.keys(found.heights).length} tetti su ${found.roofs} con un'altezza netta. ${found.sound ? `Scala dalle ombre di ${found.agree} fotografie, d'accordo entro il ${(found.scatter * 100).toFixed(0)}%.` : (found.reason ?? "")}${twins.map((row) => ` La ripresa del ${row.date} è la stessa fotografia di quella del ${row.twin}, e le ombre smentiscono la prima data.`).join("")}`,
-        { instrument: "laboratorio", values: { riprese: String(found.plates.length), "tetti netti": `${(found.clear * 100).toFixed(0)}%`, "edificio mediano": metres(found.scale) } },
+        `${countPlates(found)} riprese confrontate, ${Object.keys(found.heights).length} tetti su ${found.roofs} con un'altezza netta. ${found.sound ? `Scala dalle ombre di ${found.agree} fotografie, d'accordo entro il ${(found.scatter * 100).toFixed(0)}%.` : (found.reason ?? "")}${twins.map((row) => ` La ripresa del ${row.date} è la stessa fotografia di quella del ${row.twin}, e le ombre smentiscono la prima data.`).join("")}`,
+        { instrument: "laboratorio", values: { riprese: String(countPlates(found)), "tetti netti": `${(found.clear * 100).toFixed(0)}%`, "edificio mediano": metres(found.scale) } },
       );
     } catch (e) {
       // The heights in use were taken off for the count: without a new measure they go back on.
@@ -72,11 +81,9 @@ export function StereoTab({ engine, expedition, versions, plateCache, onStereo, 
     onStereo({ ...summary, applied: false });
   };
 
-  const useLean = () => {
-    if (!current) return;
-    engine.setLean(current.leanX, current.leanZ);
-    onLean({ x: current.leanX, z: current.leanZ, source: "parallasse", detail: `${summary!.plates.length} riprese, scarto a terra ${current.shift.toFixed(1)} m`, plate: plateKey(engine.plate.ref), at: new Date().toISOString() });
-    toast("Inclinazione salvata: i tetti leggono la foto dove il satellite li ha visti");
+  const align = () => {
+    if (!summary) return;
+    onPoses({ ...engine.data.spec.poses, ...poses }, "Riprese allineate a terra", `${new Set(Object.values(poses).filter((row) => row.source === "parallasse")).size} riprese si leggono ora dove il loro suolo combacia con la mappa${seamed ? `, e quelle cucite da più fotografie parte per parte` : ""}: prima lo scarto tipico era di ${metres(off)}. I tetti leggono la foto più in là, secondo l'inclinazione di ogni ripresa, e la striscia di suolo che gli edifici inclinati coprono è ricostruita dai dintorni.${laid.length ? ` Restano appoggiate ai tetti, perché non hanno una sola geometria, quelle del ${laid.map((row) => row.date).join(", ")}.` : ""}`);
   };
 
   return (
@@ -121,9 +128,14 @@ export function StereoTab({ engine, expedition, versions, plateCache, onStereo, 
                     Usa queste altezze per {changes.length} edifici
                   </button>
                 )}
-                {current && current.shift < 1.5 && (
-                  <button className="btn" onClick={useLean}>
-                    Usa anche l'inclinazione ({describeLean({ x: current.leanX, z: current.leanZ }).tilt.toFixed(1)}°)
+                {alignable && (
+                  <button className="btn" onClick={align}>
+                    Allinea le riprese a terra e ricarica
+                  </button>
+                )}
+                {aligned && (
+                  <button className="btn tiny" onClick={() => onPoses(null, "Riprese come prima", "La mappa torna appoggiata ai tetti della ripresa in uso, e le riprese si leggono senza correzione.")}>
+                    Togli l'allineamento
                   </button>
                 )}
               </div>
@@ -166,15 +178,18 @@ export function StereoTab({ engine, expedition, versions, plateCache, onStereo, 
               </tr>
             </thead>
             <tbody>
-              {summary.plates.map((row) => {
+              {summary.plates.map((row, i) => {
                 const lean = describeLean({ x: row.leanX, z: row.leanZ });
                 return (
-                  <tr key={row.key}>
-                    <td>{row.date ?? "—"}</td>
+                  <tr key={`${row.key}-${row.part ?? ""}`}>
+                    <td>
+                      {row.date ?? "—"}
+                      {row.piece ? <span className="muted"> · parte</span> : ""}
+                    </td>
                     <td>{row.sensor ?? "—"}</td>
                     <td>{summary.scale == null ? "—" : `${lean.tilt.toFixed(0)}°`}</td>
                     <td>{lean.toward.toFixed(0)}°</td>
-                    <td>{row.shift.toFixed(1)} m</td>
+                    <td>{row.found != null && !whole[i] ? `incerta (${(row.found * 100).toFixed(0)}%)` : `${gaps[i]!.toFixed(1)} m`}</td>
                     <td>{row.altitude == null ? "—" : `${((row.altitude * 180) / Math.PI).toFixed(0)}°`}</td>
                     <td>
                       {STATES[row.state]}
@@ -186,12 +201,24 @@ export function StereoTab({ engine, expedition, versions, plateCache, onStereo, 
               })}
             </tbody>
           </table>
-          {current && current.shift >= 1.5 && (
+          {alignable && (
             <p className="small">
-              Sulla ripresa in uso il suolo sta {current.shift.toFixed(1)} m fuori dalla mappa: le sagome sono state appoggiate ai tetti della foto, che l'inclinazione sposta. Per questo qui l'inclinazione non si può usare così com'è.
+              Il suolo delle riprese sta di solito {metres(off)} fuori dal mondo. Il programma appoggia la mappa ai tetti della foto, che l'inclinazione sposta: così strade e prati finiscono fuori posto. Allineando, la mappa resta ferma e ogni ripresa si legge spostata del suo scarto; quello che hai segnato segue la foto.
             </p>
           )}
-          <p className="small muted">«A terra» è quanto il suolo della foto è spostato rispetto alla mappa. Fra parentesi, la misura che ogni ripresa darebbe da sola, divisa per quella tenuta: 1 vuol dire d'accordo. Sopra 1,35 il sole di quella data non può fare le ombre che si vedono.</p>
+          {summary.sound && summary.plates.some((row) => row.found == null) && <p className="small">Questa misura è di una versione precedente: ripetila per poter allineare le riprese a terra.</p>}
+          {seamed > 0 && (
+            <p className="small">
+              {seamed === 1 ? "Una ripresa è cucita" : `${seamed} riprese sono cucite`} da più fotografie, prese in giorni diversi: lo dicono i contorni di Esri. Ogni parte ha la sua riga, perché ha la sua data, il suo sole e la sua inclinazione.
+            </p>
+          )}
+          {(summary.unasked ?? 0) > 0 && <p className="small warn">Per {summary.unasked} riprese Esri non ha risposto sulle cuciture: sono state trattate come fotografie sole. Se una è cucita, ripetere la misura può migliorarla.</p>}
+          {summary.sound && laid.length > 0 && (
+            <p className="small">
+              {laid.length === 1 ? "Una ripresa non ha" : `${laid.length} riprese non hanno`} una sola geometria: meno di sette tetti su dieci stanno dove dovrebbero. Può essere un mosaico dai contorni ignoti, una fotografia deformata, o una troppo diversa dalle altre per riconoscerne i tetti. Restano appoggiate ai tetti, com'erano.{laid.some((row) => row.key === open) ? " Fra queste c'è quella aperta ora: il suo suolo non cambia." : ""}
+            </p>
+          )}
+          <p className="small muted">«A terra» è quanto il suolo della foto è spostato rispetto al mondo; «incerta» vuol dire che troppi tetti non si ritrovano al loro posto, e dice quanti sì. Fra parentesi, la misura che ogni ripresa darebbe da sola, divisa per quella tenuta: 1 vuol dire d'accordo. Sopra 1,35 il sole di quella data non può fare le ombre che si vedono.</p>
           {summary.sound && largest.length > 0 && (
             <div>
               <div className="section-title">Dove cambia di più</div>

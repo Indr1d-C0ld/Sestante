@@ -1,5 +1,6 @@
 import type { Bbox } from "./geo.ts";
 import type { TreeModel } from "../vision/laser.ts";
+import type { Piece } from "./parts.ts";
 
 import type { Candidate } from "../vision/anomalies.ts";
 import type { RouteMode } from "./routes.ts";
@@ -13,6 +14,9 @@ export type Capture = {
   block: string | null;
 };
 
+/** One of the photographs sewn into a plate, and where the plate shows it: flat rings, metres east and south of the centre of the box. */
+export type PlatePart = { capture: Capture; rings: number[][] };
+
 export type PlateVersion = { release: number; published: string; oldest: string; count: number; capture: Capture | null };
 
 export type PlateRef =
@@ -23,7 +27,20 @@ export type PlateRef =
 /** The exact point the user asked for: the centre of the box when it was set, a landmark after any crop. */
 export type FocusPoint = { lat: number; lon: number; format: string; precision: number | null };
 
-export type FieldSpec = { id: string; name: string; bbox: Bbox; zoom: number; plate: PlateRef; focus?: FocusPoint };
+/**
+ * Where a plate stands over the map. A point of the ground shows (x, z) metres east and south of where the map has it, and
+ * whatever stands h metres above it a further (leanX, leanZ) · h. `shot` is date and sensor: the same photograph is
+ * published again under other releases. `tetti` is a plate that no single geometry describes, sewn from two passes or too
+ * unlike the others: it stays laid on its roofs, as every plate is without a pose, and its lean is left at zero.
+ *
+ * A plate sewn from photographs whose seams are known has one geometry for each: the pose is that of the photograph at
+ * the centre of the box, and `parts` holds the others, each with the ground it shows.
+ */
+export type PlatePose = { x: number; z: number; leanX: number; leanZ: number; source: "parallasse" | "LiDAR" | "tetti"; detail: string; at: string; shot?: string; parts?: PosePart[] };
+export type PosePart = PlatePart & { x: number; z: number; leanX: number; leanZ: number };
+
+/** `poses`, by plateKey: with any of them the map stays where it is and each plate is read shifted onto it. */
+export type FieldSpec = { id: string; name: string; bbox: Bbox; zoom: number; plate: PlateRef; focus?: FocusPoint; poses?: Record<string, PlatePose> };
 
 export type NoteKind = "manuale" | "foto" | "misura" | "strumento" | "confronto" | "tappa" | "sistema";
 
@@ -82,8 +99,22 @@ export type StereoSummary = {
     sensor: string | null;
     leanX: number;
     leanZ: number;
-    /** Metres the plate is off the map at ground level. */
+    /** Metres the plate's ground was off the world's when measured. */
     shift: number;
+    /** The same against the map itself, whatever was already corrected: what a pose is made of. */
+    groundX?: number;
+    groundZ?: number;
+    /** On a sewn plate each photograph has its row: which one, and where the plate shows it. */
+    part?: number;
+    piece?: PlatePart;
+    /** Other releases sewn from the same photographs along the same lines, among those the world is using. */
+    same?: number[];
+    /** Share of the box shown by photographs of the same plate that the measure did not reach. */
+    unseen?: number;
+    /** Share of the roofs found where that geometry puts them, and where the map lies on the plate's roofs instead. */
+    found?: number;
+    roofX?: number;
+    roofZ?: number;
     ratio: number | null;
     state: "usata" | "senza bordo" | "lunga" | "discorde" | "data" | "senza data";
     /** Date under which the same photograph was published again. */
@@ -99,6 +130,8 @@ export type StereoSummary = {
   agree: number;
   scatter: number;
   reason: string | null;
+  /** Plates whose seams could not be asked: they were taken as single photographs. */
+  unasked?: number;
   window: { x: number; z: number; width: number; depth: number };
 };
 
@@ -228,11 +261,38 @@ export type SheetLabel = { x: number; z: number; text: string; color: string };
 export type Sheet = { strokes: SheetStroke[]; labels: SheetLabel[] };
 
 /** Shift of the plate per metre of height, east (x) and south (z), measured on a survey, found by comparing plates, or set by hand. */
-export type PlateLean = { x: number; z: number; source: "LiDAR" | "a mano" | "parallasse"; detail: string; plate: string; at: string };
+export type PlateLean = { x: number; z: number; source: "LiDAR" | "a mano" | "parallasse"; detail: string; plate: string; at: string; /** Height the shift counts from: the usual roof where the map was laid on the roofs, the ground otherwise. */ from?: number };
 
 /** One plate, named so that a lean set on it is not applied to another. */
 export const plateKey = (ref: PlateRef) =>
   ref.kind === "wayback" ? `wayback:${ref.release}` : ref.kind === "tiles" ? `tiles:${ref.source}:${ref.date ?? ""}` : `upload:${ref.url}`;
+
+/** Date and sensor of a plate, when both are known. */
+export const shotOf = (capture: Capture | null | undefined) => (capture?.date && capture.sensor ? `${capture.date}|${capture.sensor}` : undefined);
+
+/** The pose of a plate: its own, or that of the same photograph under another release. */
+export function poseFor(spec: Pick<FieldSpec, "poses">, ref: PlateRef): PlatePose | null {
+  const poses = spec.poses;
+  if (!poses) return null;
+  const own = poses[plateKey(ref)];
+  if (own) return own;
+  const shot = ref.kind === "tiles" ? undefined : shotOf(ref.capture);
+  const twin = shot && Object.values(poses).find((row) => row.shot === shot);
+  // Only the photograph at the centre is known to be the same: another release may have others sewn around it.
+  return twin ? (twin.parts ? { ...twin, parts: undefined } : twin) : null;
+}
+
+/** The photographs of a posed plate as the world shows them, once each has been moved onto its own ground. */
+export const piecesOf = (pose: PlatePose | null | undefined): Piece[] =>
+  pose ? [{ x: pose.leanX, y: pose.leanZ }, ...(pose.parts ?? []).map((row) => ({ x: row.leanX, y: row.leanZ, rings: row.rings.map((ring) => ring.map((v, i) => v - (i % 2 ? row.z : row.x))) }))] : [];
+
+/** How the roofs read a plate: the lean saved for it, or else that of its pose. `pieces` only on a plate sewn from more photographs. */
+export function leanOf(e: { spec: FieldSpec; lean?: PlateLean | null }, ref: PlateRef) {
+  const saved = e.lean && e.lean.plate === plateKey(ref) ? e.lean : null;
+  if (saved) return { x: saved.x, z: saved.z, from: saved.from ?? 0, pieces: [] };
+  const pose = poseFor(e.spec, ref);
+  return { x: pose?.leanX ?? 0, z: pose?.leanZ ?? 0, from: 0, pieces: pose?.parts ? piecesOf(pose) : [] };
+}
 
 /** `source` is the laser whose ground set it; older saves without it came from GEDI. */
 export type TerrainShift = { metres: number; shots: number; at: string; source?: "GEDI" | "ICESat-2" };

@@ -10,7 +10,9 @@ import { allSources, customSources, customSourcesProblem, DATA, resolveSource, R
 import { copernicusDem, deepLayers, fires, gibsTile, isKnownImage, nasaCatalog, ndviSeries, openWeather, owmTile, placeArticles, placePhotos, PRODUCTS, proxiedImage, sentinelImage, sentinelScenes, sentinelSpectrum, servicesStatus } from "./earth.ts";
 import { forgetGedi, forgetIcesat, gediStatus, icesatStatus, nasademGrid, startGedi, startIcesat } from "./nasa.ts";
 import { geoidAt } from "./geoid.ts";
+import { captureOf, plateParts } from "./parts.ts";
 import { scrub } from "./secrets.ts";
+import type { Capture } from "../src/core/types.ts";
 
 const PORT = Number(process.env.PORT ?? 4173);
 const DEV = process.argv.includes("--dev");
@@ -103,15 +105,6 @@ function tileAt(lat: number, lon: number, z: number) {
   };
 }
 
-type Capture = {
-  date: string | null;
-  sensor: string | null;
-  provider: string | null;
-  product: string | null;
-  resolution: number | null;
-  accuracy: number | null;
-  block: string | null;
-};
 
 async function captureMetadata(metaUrl: string, lat: number, lon: number, z: number): Promise<Capture | null> {
   const pad = 0.002;
@@ -123,17 +116,7 @@ async function captureMetadata(metaUrl: string, lat: number, lon: number, z: num
   if (!rows.length) return null;
   const pick =
     rows.find((row) => Number(row.MinMapLevel) <= z && z <= Number(row.MaxMapLevel)) ?? rows[0]!;
-  const raw = String(pick.SRC_DATE ?? "");
-  const date = /^\d{8}$/.test(raw) ? `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}` : null;
-  return {
-    date,
-    sensor: pick.SRC_DESC || null,
-    provider: pick.NICE_DESC || null,
-    product: pick.NICE_NAME || null,
-    resolution: Number(pick.SRC_RES) || null,
-    accuracy: Number(pick.SRC_ACC) || null,
-    block: pick.BlockName || null,
-  };
+  return captureOf(pick);
 }
 
 /** Finds which Wayback releases really carry a different picture of this place, by hashing the same tile through time. */
@@ -258,6 +241,12 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
     const row = releases.find((item) => item.release === num("release")) ?? releases[0]!;
     const value = await cachedJson(`cap:${row.release}:${q.get("lat")}:${q.get("lon")}:${q.get("z")}`, 86_400_000, () => captureMetadata(row.metaUrl, num("lat"), num("lon"), num("z") || 18));
     return json(res, 200, value), true;
+  }
+  if (path === "/api/wayback/parts") {
+    const row = (await waybackReleases()).find((item) => item.release === num("release"));
+    const box = { s: num("s"), w: num("w"), n: num("n"), e: num("e") };
+    if (!row || ![box.s, box.w, box.n, box.e].every(Number.isFinite) || box.n <= box.s || box.e <= box.w || (box.n - box.s) * (box.e - box.w) > 0.0625) return json(res, 400, { error: "ripresa o riquadro non validi" }), true;
+    return json(res, 200, await plateParts(row.release, row.metaUrl, box, num("z") || 18)), true;
   }
   if (path === "/api/osm") {
     const box = { s: num("s"), w: num("w"), n: num("n"), e: num("e") };

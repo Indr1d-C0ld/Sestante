@@ -4,7 +4,7 @@
 ![Node 24 o più recente](https://img.shields.io/badge/node-24-339933?logo=node.js&logoColor=white)
 ![three.js](https://img.shields.io/badge/three.js-r188-black?logo=three.js)
 ![WebGL2](https://img.shields.io/badge/WebGL-2-990000?logo=webgl&logoColor=white)
-![Test](https://img.shields.io/badge/test-167-success)
+![Test](https://img.shields.io/badge/test-185-success)
 
 Scegli un riquadro di Terra. Sestante ne legge la ripresa satellitare, la ricostruisce in 3D e ti ci fa camminare dentro in prima persona, con la borsa di strumenti di un ricercatore sul campo e un registro che si scrive da solo.
 
@@ -42,7 +42,7 @@ Non è un visore di mappe: è un banco di lavoro. Ogni altezza dichiara da dove 
 | ![LiDAR](docs/screenshots/lidar.jpg) **LiDAR nazionale.** Stonehenge nel rilievo locale: il fossato e i tumuli che sulla foto si vedono appena. | ![Vie antiche](docs/screenshots/vie.jpg) **Vie antiche.** Il Gran San Bernardo: due vie di minor fatica e il corridoio delle alternative. |
 | ![Indagine](docs/screenshots/indagine.jpg) **Indagine.** "Cosa c'è di strano qui?": luoghi da visitare da indizi indipendenti, con le fonti saltate. | ![Fascicolo](docs/screenshots/fascicolo.jpg) **Fascicolo.** Prove a favore, contro e neutre di un'ipotesi, con rapporto esportabile. |
 | ![Viaggio nel tempo](docs/screenshots/viaggio.jpg) **Viaggio nel tempo.** Un cursore fra gli scatti dal 2011 al 2025, con la camera in orbita, esportabile in video. | ![Laser](docs/screenshots/laser.jpg) **Laser GEDI.** Quanto sbaglia ogni fonte di altezza, misurato da un laser sulla Stazione Spaziale. |
-| ![Ombre e parallasse](docs/screenshots/parallasse.jpg) **Ombre e parallasse.** Lione dal drone: le altezze di prima, quelle trovate confrontando le riprese, quelle del laser. | ![La scheda](docs/screenshots/parallasse-scheda.jpg) **Da dove viene la misura.** Ogni ripresa con la sua inclinazione, il suo sole e il suo parere sulla scala. |
+| ![Ombre e parallasse](docs/screenshots/parallasse.jpg) **Ombre e parallasse.** Lione dal drone: le altezze di prima, quelle trovate confrontando le riprese, quelle del laser. | ![La scheda](docs/screenshots/parallasse-scheda.jpg) **Da dove viene la misura.** Parigi: ogni ripresa con la sua inclinazione, il suo sole e il suo parere sulla scala. Due sono cucite, e hanno una riga per parte. |
 | ![Archivio](docs/screenshots/archivio.jpg) **Archivio.** Ogni indagine, con i suoi studi, ricerca nel testo, cestino ed esportazione. | ![Banco di prova](docs/screenshots/banco.jpg) **Banco di prova.** Zurigo: ombre, chiome e altezze lette dalla ripresa, confrontate col LiDAR nazionale fonte per fonte. |
 
 Immagini di sfondo nelle schermate: Esri, Maxar, Earthstar Geographics e la comunità degli utenti GIS, tramite Esri World Imagery e Wayback. Dati degli edifici © OpenStreetMap contributors. Rilievo laser di Stonehenge: Environment Agency, Open Government Licence.
@@ -72,7 +72,7 @@ Poi apri http://localhost:4173. Senza chiavi funziona già tutto ciò che usa fo
 | --- | --- |
 | `npm start` | Server di produzione sulla porta 4173, con la build in `dist/` |
 | `npm run dev` | Sviluppo con Vite e ricarica a caldo (usa anche la porta successiva) |
-| `npm test` | I 167 test, su scene sintetiche di cui si conosce la verità |
+| `npm test` | I 185 test, su scene sintetiche di cui si conosce la verità |
 | `npm run typecheck` | Controllo dei tipi |
 
 Variabili d'ambiente: `PORT` per la porta, `SESTANTE_DATA` per la cartella dei dati (predefinita `data/` nel progetto). Il server ascolta solo su `127.0.0.1`.
@@ -350,7 +350,8 @@ Le legge solo il server: non arrivano mai al browser, non finiscono nei salvatag
 
 | Scheda | Cosa fa |
 | --- | --- |
-| Ombre e parallasse | Altezze di tutti gli edifici confrontando da quattro a dieci riprese satellitari, senza laser: quanto si spostano i tetti da una all'altra dà le proporzioni, le ombre danno i metri. Trova anche l'inclinazione di ogni ripresa, le foto pubblicate due volte e le date sbagliate. Vedi [Ombre e parallasse](#ombre-e-parallasse) |
+| Ombre e parallasse | Altezze di tutti gli edifici confrontando da quattro a dieci riprese satellitari, senza laser: quanto si spostano i tetti da una all'altra dà le proporzioni, le ombre danno i metri. Trova anche l'inclinazione di ogni ripresa, le foto pubblicate due volte, quelle cucite da più fotografie e le date sbagliate. Vedi [Ombre e parallasse](#ombre-e-parallasse) |
+| Riprese allineate a terra | La mappa resta ferma e ogni ripresa si legge dove il suo suolo combacia con lei; i tetti leggono la foto più in là, secondo l'inclinazione. Se la ripresa è cucita da più fotografie, ognuna ha il suo posto, la sua data e la sua inclinazione. Dal confronto fra le riprese, o dal laser dove c'è. Vedi [Il suolo al suo posto](#il-suolo-al-suo-posto) |
 | Riprese | Legge tutti gli scatti insieme: altezze da più soli con margine d'errore, edifici datati fra due riprese, disaccordi fra mappa e ombre |
 | Laser | Impronte GEDI sul riquadro, ritagliate da NASA: misura quanto sbaglia ogni fonte di altezza e può fissare quelle non mappate |
 | Rilievo | Differenza fra NASADEM (2000) e Copernicus (circa 2011–2015): cosa è cresciuto o scomparso a grana di 30 m |
@@ -609,7 +610,7 @@ Un satellite guarda quasi sempre un po' di sbieco: ciò che sta in piedi compare
 | Zurigo | ortofoto swisstopo, 0,1 m | 2,6°, rumore | +1% |
 | Amsterdam | ortofoto Beeldmateriaal, 0,15 m | 4,9°, rumore | +2% |
 
-La scheda **Inclinazione** del Laboratorio la misura così dove esiste un rilievo con edifici e chiome (circa 10 secondi). Altrove la si regola a mano: si spostano due cursori finché i contorni dei tetti, disegnati sulla foto alla quota della gronda, combaciano con i tetti veri. Il valore si salva con l'indagine, dichiara se viene dal rilievo o dalla mano, e vale solo per la ripresa su cui è stato fissato. Con l'inclinazione i tetti leggono la foto nel punto in cui il satellite li ha visti, invece della strada o della facciata accanto: un tetto di 20 m a Londra si sposta di quasi 6 m.
+La scheda **Inclinazione** del Laboratorio la misura così dove esiste un rilievo con edifici e chiome (pochi secondi). Misura insieme anche di quanto il suolo della foto è spostato: vedi [Il suolo al suo posto](#il-suolo-al-suo-posto). Altrove la si regola a mano: si spostano due cursori finché i contorni dei tetti, disegnati sulla foto alla quota della gronda, combaciano con i tetti veri. Il valore si salva con l'indagine, dichiara se viene dal rilievo o dalla mano, e vale solo per la ripresa su cui è stato fissato. Con l'inclinazione i tetti leggono la foto nel punto in cui il satellite li ha visti, invece della strada o della facciata accanto: un tetto di 20 m a Londra si sposta di quasi 6 m.
 
 Cosa non ha funzionato, perché non venga ritentato alla cieca:
 - **Stime automatiche su una ripresa sola.** Sono state provate sui bordi dei tetti in cinque varianti e sbagliavano di circa 3 m a 20 m d'altezza, poco meglio che ignorare l'inclinazione. Quando gli edifici sono alti più o meno uguale, uno spostamento della mappa e un'inclinazione producono lo stesso effetto. Nemmeno la simmetria delle strade separa le due cose sulle riprese satellitari, perché ombre e facciate inclinate coprono un lato della via. Confrontando più riprese invece si trova: vedi [Ombre e parallasse](#ombre-e-parallasse).
@@ -657,7 +658,7 @@ L'errore tipico è quello sotto cui sta metà degli edifici. "Tutti alti uguali"
 
 **Foto doppie e date sbagliate.** L'archivio pubblica a volte la stessa fotografia con due date. Ad Anversa quella del 28 giugno 2018 è la stessa del 15 settembre 2016, a Nizza quella del 10 agosto 2018 è la stessa del 27 agosto 2015. Le ombre dicono quale data è vera: ad Anversa, col sole di fine giugno, gli edifici dovrebbero essere alti 1,8 volte tanto. La scheda lo segnala.
 
-**L'inclinazione senza rilievo.** Lo stesso calcolo dà l'inclinazione assoluta di ogni ripresa. Nella città sintetica dei test torna entro 0,08 metri per metro. Se la ripresa in uso è fra quelle confrontate, e a terra combacia con la mappa entro un metro e mezzo, un pulsante la salva. Spesso non combacia: il programma appoggia le sagome ai tetti della foto, e su una ripresa inclinata il suolo resta spostato (di circa 4 m a Lione, nell'agosto 2025). Ora lo si misura; correggerlo è ancora da fare.
+**L'inclinazione senza rilievo.** Lo stesso calcolo dà l'inclinazione assoluta di ogni ripresa. Nella città sintetica dei test torna entro 0,08 metri per metro. Insieme trova di quanto il suolo della foto è spostato rispetto alla mappa: è quello che serve per rimetterlo al suo posto.
 
 Cosa è stato provato e scartato, o sbagliato:
 - **La prima taratura delle ombre era illusoria.** Su Parigi, Lione e Anversa bastava dividere per 0,92, e la scala tornava entro il 3%. Nelle città mai viste la scala veniva bassa dell'11–22%. Ora il fattore è 0,83, misurato su otto città, con un errore di circa il 10% che la scheda dichiara.
@@ -668,6 +669,72 @@ Cosa è stato provato e scartato, o sbagliato:
 - **Appoggiare ogni altezza a quelle dei vicini** migliora fino a mezzo metro le città difficili e poco o nulla le altre: non vale la complicazione.
 - **Foto doppie riconosciute dalla somiglianza generale.** Due passaggi diversi su Lione, quasi dallo stesso punto, venivano scambiati per la stessa foto. Ora il confronto è per tessere e senza spostamenti: le foto uguali danno almeno 0,99, le diverse al massimo 0,85.
 - **Con tre riprese** (Manchester) l'errore era di 7–8 m. Le ortofoto aeree non servono, perché sono mosaici di molti sguardi, ognuno inclinato a modo suo.
+
+### Il suolo al suo posto
+
+Su una foto inclinata un edificio occupa due posti: i muri poggiano dove sono, il tetto compare più in là. Senza altre informazioni il programma sposta la mappa finché le sagome cadono sui bordi più netti, che sono quelli dei tetti. Così i tetti prendono il colore giusto, ma strade, prati, alberi e piedi dei muri finiscono fuori posto.
+
+![Nizza, 22 ottobre 2021: la mappa sui tetti e la mappa a terra](docs/screenshots/suolo.jpg)
+
+*Nizza, WorldView-3, 22 ottobre 2021, inclinata di 31°. A sinistra la mappa appoggiata ai tetti taglia le facciate a metà. A destra il rosso segue il piede dei muri e l'azzurro i tetti.*
+
+Quando lo scarto a terra è noto, il pulsante **Allinea le riprese a terra e ricarica** lo toglie:
+- **La mappa resta ferma** e ogni ripresa si legge spostata del suo scarto, in tutto il programma: suolo, viaggio nel tempo, confronto fra date, minimappa, esportazioni.
+- **I tetti leggono la foto più in là**, secondo la loro altezza e l'inclinazione di quella ripresa. Nel viaggio nel tempo l'inclinazione cambia insieme alla foto.
+- **Alberi e corpi non mappati tornano al loro piede.** Una chioma si vede spostata di circa due terzi dell'altezza dell'albero per l'inclinazione.
+- **Il suolo che un edificio inclinato copre è ricostruito** dai dintorni al sole, come già succede sotto le ombre: lì il satellite ha visto una facciata, non la strada. È una ricostruzione, e la prima nota dell'indagine ne scrive i metri quadrati. Si toglie con l'opzione *Togli le ombre dalla foto*.
+- **Quello che hai segnato segue la foto**, e torna dov'era se togli l'allineamento. Il punto scelto resta alla sua coordinata.
+
+Lo scarto viene da due strade: dal confronto fra le riprese (scheda **Ombre e parallasse**), che le allinea tutte in una volta, o dal laser (scheda **Inclinazione**), che allinea quella aperta. Il laser vale solo se due metà del riquadro, misurate separatamente, concordano entro 2 m.
+
+Distanza a terra fra foto e mappa in sette città (Parigi, Lione, Anversa, Nizza, Rennes, Montpellier, Nantes), giudicata col laser:
+
+| Riprese | Quante | Mappa sui tetti: tipica, 80%, peggiore | Allineate con la parallasse |
+| --- | --- | --- | --- |
+| Con una sola geometria | 41 | 3,3 m, 5,2 m, 10,5 m | 1,7 m, 2,1 m, 3,7 m |
+| di cui quelle dove il laser è più sicuro | 24 | 2,6 m, 4,9 m, 10,5 m | 1,7 m, 2,1 m, 3,7 m |
+| Senza una geometria sola | 15 | 3,6 m, 5,5 m, 8,2 m | non si allineano intere; due sono cucite, e si allineano per parti |
+
+I tetti restano a circa un metro, come prima. Anche il laser qui sbaglia: fra due metà dello stesso riquadro la sua risposta cambia di circa 1 m, quindi 1,7 m è vicino a quanto si può verificare.
+
+**Quali riprese si possono allineare.** Ogni ripresa viene messa alla prova: si cerca ogni tetto dove la sua geometria lo prevede, come lo mostrano le altre. Le riprese con una geometria sola ne ritrovano dal 76 al 100%, le altre dal 41 al 68%. Sotto il 70% la ripresa resta appoggiata ai tetti, com'era, e la scheda la chiama «incerta». La soglia è stata scelta guardando queste stesse sette città. Una ripresa può non passare per tre motivi: è un mosaico, è deformata, o è troppo diversa dalle altre per riconoscerne i tetti.
+
+**Le riprese cucite da più fotografie.** La ripresa di Parigi del 25 marzo 2025, presentata come uno scatto solo, sono due: a est della Bastiglia la fotografia è del 10 maggio, di un altro satellite, inclinata da un'altra parte. Esri conserva il contorno di ogni fotografia, e il programma ora glielo chiede. In quattordici città, su riquadri di 600 m, 8 riprese su 97 sono cucite, in sei città diverse. Prima il programma chiedeva la data solo nel punto centrale e la dava a tutto il riquadro.
+
+![Parigi, Bastiglia: una mappa sola e ogni fotografia con la sua geometria](docs/screenshots/cucitura.jpg)
+
+*Parigi, ripresa «del 25 marzo 2025». In giallo la cucitura secondo Esri: a sinistra WorldView-2, 25 marzo; a destra Legion, 10 maggio. I tetti (azzurro) si scostano dal piede dei muri (rosso) in due direzioni diverse.*
+
+Se i tetti confermano ogni parte, ognuna è trattata come una ripresa a sé:
+- **ha la sua data, il suo sole, la sua inclinazione e il suo scarto a terra**, e una riga sua nella scheda **Ombre e parallasse**;
+- **nel mondo ogni parte si legge spostata del suo scarto**, e ogni edificio, intero, segue l'inclinazione della fotografia che ne mostra il tetto. Vale nei due motori, nel viaggio nel tempo e nelle esportazioni;
+- **ombre, alberi e altezze** di ogni parte si leggono col sole del suo giorno;
+- **quello che hai segnato** segue la fotografia su cui sta.
+
+In alto a sinistra la data è quella della fotografia sotto i tuoi piedi, anche senza allineare: attraversando la cucitura cambia. Le note del registro scrivono quella.
+
+A Parigi due riprese su otto sono cucite. Scarto a terra di ogni parte, giudicato col laser:
+
+| Fotografia | Tetti ritrovati | Mappa sui tetti | Allineata per parti |
+| --- | --- | --- | --- |
+| 25 marzo 2025, ovest | 100% | 3,5 m | 0,6 m |
+| 10 maggio 2025, est | 85% | 2,0 m | 2,3 m |
+| 15 settembre 2024 | 97% | 2,5 m | 0,8 m |
+| 5 ottobre 2024 | 95% | 4,6 m | 0,5 m |
+
+Sulla seconda il guadagno non è dimostrato: lì la risposta del laser cambia di 1,8 m secondo i bordi che si usano. Prima di dividerle, le due riprese ritrovavano il 45 e il 59% dei tetti. I numeri vengono dal conto di prova; nel programma le quattro parti ne ritrovano dall'85 al 100%, e gli scarti misurati differiscono al massimo di mezzo metro.
+
+Cosa non funziona, o non cambia:
+- **Le altezze non migliorano.** A Parigi l'errore tipico scende da 2,4 a 1,8 m in un conto di prova su riprese preparate a parte, ma nel programma sale da 2,1 a 2,3 m (280 edifici). Le proporzioni fra gli edifici sono le stesse (1,4 m di errore in entrambi i casi, con la scala vera): cambia solo la scala comune, che è incerta del 10%. Dividere serve a mettere a posto il suolo e i tetti, non a misurare meglio.
+- **Ad Anversa, Bristol e Leeds le parti non trovano conferma**: in ogni ripresa cucita ce n'è almeno una che ritrova al massimo il 52% dei tetti. Tenerle divise lo stesso ad Anversa portava l'errore delle altezze da 1,9 a 3,3 m. Quando succede il conto si rifà con la ripresa intera, e il risultato torna identico a prima.
+- **Le parti sotto il 15% del riquadro** (Nizza, Danzica) sono troppo piccole per misurarle e seguono la fotografia al centro.
+- **Lungo la cucitura** le due fotografie, spostate ciascuna del suo scarto, lasciano una striscia di qualche metro dove si sovrappongono o si ripetono.
+
+Nel programma vero:
+- **Lione**, ripresa del 9 agosto 2025: il suolo passa da 2,6 a 2,2 m dalla mappa con la parallasse. È un guadagno piccolo, perché quella ripresa è poco inclinata; col laser si arriva entro la sua precisione. L'accordo di ombre e chiome col laser resta uguale (ombre da 0,59 a 0,58, chiome da 0,47 a 0,49), e gli alberi che cadono su qualcosa di alto scendono dal 65 al 61%.
+- **Parigi**, ripresa del 25 marzo 2025: 390 edifici su 701 seguono la fotografia del 10 maggio, gli altri quella del 25 marzo. Si allineano sette riprese su otto, due delle quali per parti; quella del 2018 ritrova il 64% dei tetti e resta com'era.
+
+Lungo la strada è emerso un difetto delle ombre tolte dalla foto: i vuoti scuri dentro un'ombra passavano per suolo al sole e spargevano macchie scure sulla via. Ora contano come ombra. A Lione l'accordo delle ombre col laser sale da 0,56 a 0,59, a Parigi resta 0,56. Nel viaggio nel tempo, premere **Scorri** dall'inizio poteva svuotare la schermata: è corretto.
 
 ### Banco di prova col LiDAR
 
@@ -801,6 +868,7 @@ Tecnologie: Node con TypeScript nativo e `node:sqlite` sul server; React 19, Map
 - Dove SRTM ha già registrato una struttura massiccia, come le piramidi di Giza, il rilievo e l'edificio mappato si sovrappongono.
 - Le altezze lette dalle ombre risentono dell'inclinazione del satellite e di ciò su cui cade l'ombra: sono stime, e la scheda ne riporta l'attendibilità. Misurano il livello della gronda, non il colmo. Dove asfalto al sole e in ombra non si distinguono, come nel riquadro di Parigi, lo scarto tipico supera i 7 m: la lastra viene segnalata e quelle letture non decidono l'altezza dell'edificio.
 - Ombre e parallasse vuole almeno quattro fotografie satellitari diverse: fra ventinove centri con un rilievo laser, sedici le avevano. Non legge i tetti sotto i 90 m² né quelli a meno di 21 m dal bordo del riquadro, dà un'altezza sola per sagoma, e la sua scala porta un errore di circa il 10% comune a tutti gli edifici. Dove le torri a gradoni sono molte, come nella City di Londra, si rifiuta.
+- L'allineamento a terra vuole una ripresa con una sola geometria, o cucita da fotografie che i tetti confermano una per una: finora è riuscito solo a Parigi, su due riprese. Le altre restano appoggiate ai tetti, col suolo qualche metro fuori posto. La misura legge un quadrato di al massimo 800 m di lato attorno a te: se fuori da lì il riquadro mostra un'altra fotografia, la ripresa non si allinea. I contorni vengono da Esri, che a volte risponde in un minuto o non risponde: allora la ripresa conta come una sola, e la scheda lo dice. Il laser non allinea le riprese cucite.
 - La datazione degli edifici può sbagliare con alberi e cantieri, e sul Colosseo non esiste una verità di confronto: ogni voce riporta la certezza e va controllata a occhio. Gli scatti con la sola data di pubblicazione non contribuiscono.
 - Il banco delle ombre si confonde dove altri edifici o alberi proiettano ombra sulla stessa zona.
 - La rete FLAIR è addestrata in Francia su foto aeree a 0,2 m da aprile a novembre: su riprese satellitari, altrove e d'inverno vede meno, e la sua combinazione con le regole è tarata su undici riquadri europei.

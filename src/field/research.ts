@@ -3,7 +3,8 @@ import { bestZoom, type Bbox, type Projection } from "../core/geo.ts";
 import type { Affine, Viewshed } from "../core/fieldwork.ts";
 import { api } from "../core/api.ts";
 import { pointInRing } from "../core/geo.ts";
-import type { MassReport, PlateRef, PlateVersion, StrataSummary } from "../core/types.ts";
+import { pieceAt, within } from "../core/parts.ts";
+import { piecesOf, poseFor, type FieldSpec, type MassReport, type PlatePart, type PlateRef, type PlateVersion, type StrataSummary } from "../core/types.ts";
 import { changeVolume, complexRange, formatVolume, INTERVAL_FACTOR, massVolume, solidRange, solidVolume, sumRange, type VolumeRange } from "../vision/volume.ts";
 import type { AnalysisResult } from "../vision/analyze.ts";
 import { bestHeight, predictShadow, scoreShadow, verdict, type ShadowPlate, type ShadowScore } from "../vision/shadowTest.ts";
@@ -19,6 +20,21 @@ export function shadowPlateOf(analysis: AnalysisResult, date: string): ShadowPla
 }
 
 export const plateDate = (ref: PlateRef) => (ref.kind === "tiles" ? (ref.date ?? "") : ref.kind === "wayback" ? (ref.capture?.date ?? ref.published) : (ref.capture?.date ?? ""));
+
+/**
+ * The photograph that shows a point of the world, on a plate sewn from more than one: its date is not the plate's.
+ * `seams` are the plate's own contours, asked of Esri; a pose that already knows them needs nothing else.
+ */
+export function photographAt(spec: FieldSpec, ref: PlateRef, seams: PlatePart[], x: number, z: number): PlateRef {
+  if (ref.kind !== "wayback") return ref;
+  const pose = poseFor(spec, ref);
+  if (pose?.parts) {
+    const i = pieceAt(piecesOf(pose), x, z);
+    return i ? { ...ref, capture: pose.parts[i - 1]!.capture } : ref;
+  }
+  const own = seams.find((part) => within(part.rings, x + (pose?.x ?? 0), z + (pose?.z ?? 0)));
+  return own ? { ...ref, capture: own.capture } : ref;
+}
 
 export type StrataRun = { summary: StrataSummary; plates: ShadowPlate[] };
 

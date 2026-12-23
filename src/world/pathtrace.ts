@@ -116,7 +116,10 @@ export async function pathTraced(engine: Engine, samples: number, radius: number
       geometry.setAttribute("normal", norm.clone());
       geometry.setIndex(order.clone());
       const uv = new Float32Array(pos.count * 2);
-      for (let i = 0; i < pos.count; i++) uv.set(uvOf(pos.getX(i), pos.getZ(i)), i * 2);
+      for (let i = 0; i < pos.count; i++) {
+        const at = engine.roofReads(source, i);
+        uv.set(uvOf(at.x, at.z), i * 2);
+      }
       geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
       scene.add(new THREE.Mesh(geometry, roofMaterial));
       continue;
