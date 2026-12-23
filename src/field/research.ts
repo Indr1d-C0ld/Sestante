@@ -69,7 +69,7 @@ export function applyStrata(engine: Engine, summary: StrataSummary) {
     building.shots = series.n;
     building.range = [series.low, series.high];
     building.shadowHeight = series.h;
-    if (building.source === "OSM height" || building.source === "OSM piani" || building.source === "laser GEDI" || building.isPart || series.n < 2) continue;
+    if (building.source === "OSM height" || building.source === "OSM piani" || building.source === "laser GEDI" || building.source === "ombre e parallasse" || building.isPart || series.n < 2) continue;
     const tops = building.top - building.height;
     building.height = series.h;
     building.top = tops + series.h;
@@ -128,6 +128,7 @@ const HEIGHT_ERRORS: Record<string, HeightError> = {
   "OSM piani": { typical: 3.5, shared: 2.3, basis: "misurato col LiDAR su 838 edifici di Rotterdam, Anversa, Lione e Manchester, non usati per tarare il tetto tipico" },
   LiDAR: { typical: 1, shared: 0.3, basis: "presunto: precisione dichiarata dei rilievi nazionali" },
   "laser GEDI": { typical: 2.5, shared: 1.2, basis: "presunto: precisione del disco e del punto" },
+  "ombre e parallasse": { typical: 2, shared: 1.4, basis: "misurato col LiDAR in sette città europee, tarando la scala ogni volta sulle altre" },
   "ombre multi-data": { typical: 2.9, shared: 0.7, basis: "misurato col laser a Prati" },
   ombra: { typical: 5, shared: 2.6, basis: "misurato col laser a Prati" },
   ripresa: { typical: 5, shared: 2.5, basis: "come l'ombra di una ripresa" },

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { REF, rigOf, type BodyPart } from "../src/world/bodyModel.ts";
+import { BONE, REF, rigOf, type BodyPart } from "../src/world/bodyModel.ts";
+import { CROWN, EYES, touch } from "../src/world/headModel.ts";
 import { buffersOf, runJob, shapeOf, type Grip } from "../src/world/carveJobs.ts";
 import { ball, brick, egg, sculpt, turned, type Solid, type V } from "../src/world/sculpt.ts";
 
@@ -70,13 +71,47 @@ test("two pieces cut from one surface share slope and shade along the cut", () =
   }
 });
 
-const part = (name: BodyPart, half = 0.225, build = 1) => runJob({ what: "body", half, build, part: name });
+const carved = (name: BodyPart, half = 0.225, build = 1) => runJob({ what: "body", half, build, part: name });
+// Several tests look at the same piece: it is carved once.
+const kept = new Map<string, ReturnType<typeof carved>>();
+const part = (name: BodyPart, half = 0.225, build = 1) => {
+  const key = `${name} ${half} ${build}`;
+  const known = kept.get(key) ?? carved(name, half, build);
+  kept.set(key, known);
+  return known;
+};
 
 test("the skull's crown is at the declared height, the soles on the ground", () => {
   const head = bounds(part("head"));
   const sole = bounds(part("sole"));
   assert.ok(Math.abs(head.hi[1]! - REF) < 0.004, `crown at ${head.hi[1]}`);
   assert.ok(Math.abs(sole.lo[1]!) < 0.004, `sole at ${sole.lo[1]}`);
+});
+
+test("the head has the measures of an adult head", () => {
+  const wide = (y: number, z: number) => 2 * touch([0.2, y, z], [-1, 0, 0])[0];
+  const front = (y: number, x = 0) => touch([x, y, -0.3], [0, 0, 1])[2];
+  const near = (value: number, is: number, off: number, what: string) => assert.ok(Math.abs(value - is) < off, `${what}: ${(value * 1000).toFixed(1)} mm instead of ${is * 1000}`);
+  near(CROWN - touch([0, 1.5, -0.07], [0, 1, 0])[1], 0.225, 0.006, "chin to crown");
+  near(wide(1.685, 0.02), 0.152, 0.006, "breadth of the skull");
+  near(touch([0, 1.665, 0.4], [0, 0, -1])[2] - front(1.657), 0.192, 0.006, "length of the skull");
+  near(wide(1.619, -0.022), 0.135, 0.008, "cheekbones");
+  near(EYES[1]![0] - EYES[0]![0], 0.063, 0.002, "between the pupils");
+  // Narrower at the jaw than at the cheekbones, the nose ahead of the lips, the lips ahead of the groove above the chin.
+  assert.ok(wide(1.566, -0.003) < wide(1.619, -0.022) - 0.01);
+  assert.ok(front(1.6) < front(1.571) - 0.008 && front(1.561) < front(1.5525) - 0.004);
+});
+
+test("hair is made of closed locks, the same at every visit, and leaves the face free", () => {
+  const [a, b] = [part("hair"), carved("hair")];
+  assert.deepEqual(a.position, b.position);
+  assert.ok(volume(a) > 0 && open(a) < a.index.length / 3 / 200, `${open(a)} open edges`);
+  let over = 0;
+  for (let i = 0; i < a.position.length; i += 3) {
+    const [x, y, z] = [a.position[i]!, a.position[i + 1]!, a.position[i + 2]!];
+    if (z < -0.06 && y < 1.625 && Math.abs(x) < 0.05) over++;
+  }
+  assert.equal(over, 0, "hair over nose or mouth");
 });
 
 test("clothes follow their bones: weights sum to one, a sleeve belongs to its arm", () => {
@@ -93,6 +128,35 @@ test("clothes follow their bones: weights sum to one, a sleeve belongs to its ar
     assert.equal(shirt.skinIndex![i * 4 + main], 10, "the right cuff moves with the right forearm");
   }
   assert.ok(seen > 50);
+});
+
+test("the webbing runs unbroken from the chest to the pack, on top of the shirt", () => {
+  const reach = (name: BodyPart, turn: number) => {
+    const p = part(name).position;
+    let far = 0;
+    for (let i = 0; i < p.length; i += 3) {
+      const [x, z] = [Math.abs(p[i]!), p[i + 2]!];
+      const out = Math.hypot(x, z);
+      if (out < 0.2 && Math.abs(p[i + 1]! - 1.154 - turn * 0.062) < 0.011 && Math.abs(Math.atan2(-z, x) - turn) < 0.05) far = Math.max(far, out);
+    }
+    return far;
+  };
+  for (let turn = 0.25; turn > -0.6; turn -= 0.1) assert.ok(reach("straps", turn) > reach("shirt", turn) + 0.002, `gap at ${turn.toFixed(2)} rad`);
+});
+
+test("the waist of the shirt does not follow the arms", () => {
+  const shirt = part("shirt");
+  const arms = new Set<number>([BONE.armL, BONE.armR, BONE.foreL, BONE.foreR]);
+  let seen = 0;
+  for (let i = 0; i < shirt.position.length / 3; i++) {
+    const [x, y, z] = [shirt.position[i * 3]!, shirt.position[i * 3 + 1]!, shirt.position[i * 3 + 2]!];
+    if (y < 1.1 || y > 1.25 || Math.hypot(x, z) > 0.155) continue;
+    seen++;
+    let arm = 0;
+    for (let q = 0; q < 4; q++) if (arms.has(shirt.skinIndex![i * 4 + q]!)) arm += shirt.skinWeight![i * 4 + q]!;
+    assert.ok(arm < 0.05, `${arm.toFixed(2)} at ${[x, y, z].map((v) => v.toFixed(3))}`);
+  }
+  assert.ok(seen > 500);
 });
 
 test("wider shoulders and a heavier build make a wider, deeper body", () => {

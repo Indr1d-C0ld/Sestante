@@ -67,6 +67,41 @@ export type StrataSummary = {
   presence: Record<string, { firstSeen: string | null; lastAbsent: string | null; confidence: number; absent: string[]; checked: number }>;
 };
 
+/** Heights read by comparing several plates, with the common factor taken from their shadows (vision/stereo.ts). */
+export type StereoSummary = {
+  at: string;
+  /** Whether the world is using them. */
+  applied: boolean;
+  /** Metres to the middle of the roof, and half the band that holds four buildings out of five. */
+  heights: Record<string, number[]>;
+  /** Roofs tried, clear or not. */
+  roofs: number;
+  plates: {
+    key: string;
+    date: string | null;
+    sensor: string | null;
+    leanX: number;
+    leanZ: number;
+    /** Metres the plate is off the map at ground level. */
+    shift: number;
+    ratio: number | null;
+    state: "usata" | "senza bordo" | "lunga" | "discorde" | "data" | "senza data";
+    /** Date under which the same photograph was published again. */
+    twin: string | null;
+    altitude: number | null;
+  }[];
+  scale: number | null;
+  shadowScale: number | null;
+  floorScale: number | null;
+  floorCount: number;
+  clear: number;
+  sound: boolean;
+  agree: number;
+  scatter: number;
+  reason: string | null;
+  window: { x: number; z: number; width: number; depth: number };
+};
+
 /** A mass measured on the surface models: what the register and the Laboratory keep of it. */
 export type MassReport = {
   id: string;
@@ -192,8 +227,8 @@ export type SheetStroke = { color: string; width: number; pts: number[]; route?:
 export type SheetLabel = { x: number; z: number; text: string; color: string };
 export type Sheet = { strokes: SheetStroke[]; labels: SheetLabel[] };
 
-/** Shift of the plate per metre of height, east (x) and south (z), measured on a survey or set by hand. */
-export type PlateLean = { x: number; z: number; source: "LiDAR" | "a mano"; detail: string; plate: string; at: string };
+/** Shift of the plate per metre of height, east (x) and south (z), measured on a survey, found by comparing plates, or set by hand. */
+export type PlateLean = { x: number; z: number; source: "LiDAR" | "a mano" | "parallasse"; detail: string; plate: string; at: string };
 
 /** One plate, named so that a lean set on it is not applied to another. */
 export const plateKey = (ref: PlateRef) =>
@@ -213,6 +248,7 @@ export type Expedition = {
   overlays?: MapOverlay[];
   placement?: PhotoPlacement | null;
   strata?: StrataSummary | null;
+  stereo?: StereoSummary | null;
   laserApplied?: boolean;
   /** Metres taken off the terrain model at load, measured on GEDI's ground against the geoid. Not with a laser survey's terrain. */
   terrainShift?: TerrainShift | null;

@@ -1172,7 +1172,7 @@ export class Engine {
 
   private altEgo(): AltEgo {
     const s = this.settings;
-    return { height: s.altEgoHeight, shoulders: s.altEgoShoulders, build: s.altEgoBuild, shirt: s.altEgoShirt, trousers: s.altEgoTrousers, skin: s.altEgoSkin };
+    return { height: s.altEgoHeight, shoulders: s.altEgoShoulders, build: s.altEgoBuild, shirt: s.altEgoShirt, trousers: s.altEgoTrousers, skin: s.altEgoSkin, hair: s.altEgoHair };
   }
 
   private syncAvatar() {

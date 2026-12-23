@@ -26,7 +26,7 @@ type OsmBundle = {
   places: OsmFeature[];
 };
 
-export type HeightSource = "OSM height" | "OSM piani" | "laser GEDI" | "ombre multi-data" | "ombra" | "quartiere" | "tipo edilizio" | "ripresa" | "LiDAR";
+export type HeightSource = "OSM height" | "OSM piani" | "laser GEDI" | "ombre e parallasse" | "ombre multi-data" | "ombra" | "quartiere" | "tipo edilizio" | "ripresa" | "LiDAR";
 
 export type Building = {
   id: string;

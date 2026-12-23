@@ -559,7 +559,7 @@ const ROOF_MAP = /* glsl */ `
   diffuseColor.rgb = albedo;
 `;
 
-const SOURCE_INDEX: Record<Building["source"], number> = { "OSM height": 0, "OSM piani": 1, "laser GEDI": 1, "ombre multi-data": 2, ombra: 3, quartiere: 4, "tipo edilizio": 5, ripresa: 6, LiDAR: 1 };
+const SOURCE_INDEX: Record<Building["source"], number> = { "OSM height": 0, "OSM piani": 1, "laser GEDI": 1, "ombre e parallasse": 2, "ombre multi-data": 2, ombra: 3, quartiere: 4, "tipo edilizio": 5, ripresa: 6, LiDAR: 1 };
 
 export type BuildingGroup = { group: THREE.Group; walls: THREE.Mesh[]; roofs: THREE.Mesh[] };
 

@@ -27,6 +27,7 @@ import { SourcesPanel } from "./SourcesPanel.tsx";
 import { PROVENANCE_LEGEND } from "../world/shading.ts";
 import { JournalPanel } from "./Journal.tsx";
 import { interpretPlate, loadField, readPlate, type Building, type FieldData } from "./load.ts";
+import { applyStereo } from "./stereoTools.ts";
 import { SettingsPanel } from "./SettingsPanel.tsx";
 import { SheetPanel } from "./SheetPanel.tsx";
 
@@ -223,6 +224,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
         applyStrata(engine, initial.strata);
         engine.refreshBuildings(absentIds(initial.strata, plateDate(engine.plate.ref)));
       }
+      if (initial.stereo?.applied && applyStereo(engine, initial.stereo)) engine.refreshBuildings(absentIds(initial.strata, plateDate(engine.plate.ref)));
       engine.steps = initial.counters.steps;
       engine.distance = initial.counters.distance;
       engine.hooks.onEdge = (() => {
@@ -398,6 +400,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
         "OSM height": "altezza mappata",
         "OSM piani": "dai piani mappati",
         "laser GEDI": "misurata dal laser spaziale GEDI",
+        "ombre e parallasse": `dal confronto di ${b.shots ?? "più"} riprese, in metri con le ombre${b.range ? `, ${b.range[0].toFixed(1)}–${b.range[1].toFixed(1)} m` : ""}`,
         "ombre multi-data": `dalle ombre di ${b.shots ?? "più"} riprese${b.range ? `, ${b.range[0].toFixed(1)}–${b.range[1].toFixed(1)} m` : ""}`,
         ombra: `letta dall'ombra sulla lastra, attendibilità ${(b.confidence * 100).toFixed(0)}%`,
         quartiere: "mediana degli edifici vicini",
@@ -1864,6 +1867,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
                   onTreeModel={(treeModel) => updateExpedition((e) => ({ ...e, treeModel }), true)}
                   onTab={setLabTab}
                   onPlates={setShadowPlates}
+                  onStereo={(stereo) => updateExpedition((e) => ({ ...e, stereo }), true)}
                   onStrata={(strata) => updateExpedition((e) => ({ ...e, strata }), true)}
                   onHypotheses={onHypotheses}
                   onSection={(points) => {

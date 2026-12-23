@@ -72,6 +72,7 @@ export type Settings = {
   altEgoShirt: string;
   altEgoTrousers: string;
   altEgoSkin: string;
+  altEgoHair: string;
   thirdPerson: boolean;
   longExposure: number;
   traceSamples: number;
@@ -142,6 +143,7 @@ export const DEFAULT_SETTINGS: Settings = {
   altEgoShirt: "#b4552d",
   altEgoTrousers: "#39414a",
   altEgoSkin: "#c99a78",
+  altEgoHair: "#4d3626",
   thirdPerson: false,
   longExposure: 24,
   traceSamples: 64,

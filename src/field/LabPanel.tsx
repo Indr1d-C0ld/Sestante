@@ -4,7 +4,7 @@ import { alignments, astroEvents, horizonAltitude, planAxis } from "../core/arch
 import { formatLatLon, type Projection } from "../core/geo.ts";
 import { floodStats, sectionAlong, viewshed, type Section } from "../core/fieldwork.ts";
 import { sunEvents } from "../core/solar.ts";
-import type { Expedition, Hypothesis, Note, NoteKind, PlateVersion, StrataSummary, Investigation, BenchReport, LidarReport, PlateLean, PhotoFindRow, PhotoPlacement as PlacedPhoto, SavedRoute, SavedStudy, TerrainShift } from "../core/types.ts";
+import type { Expedition, Hypothesis, Note, NoteKind, PlateVersion, StereoSummary, StrataSummary, Investigation, BenchReport, LidarReport, PlateLean, PhotoFindRow, PhotoPlacement as PlacedPhoto, SavedRoute, SavedStudy, TerrainShift } from "../core/types.ts";
 import type { ShadowPlate } from "../vision/shadowTest.ts";
 import type { Engine } from "../world/engine.ts";
 import { PROVENANCE_LEGEND } from "../world/shading.ts";
@@ -17,10 +17,11 @@ import { formatRange, formatVolume, solidVolume } from "../vision/volume.ts";
 import { AncientRoutes, Dossier, Inquiry, LidarTab, Studies } from "./LabExtra.tsx";
 import { PhotoFind } from "./PhotoFind.tsx";
 import { LeanTab } from "./LeanTab.tsx";
+import { StereoTab } from "./StereoTab.tsx";
 import { demDifference, fitTrees, type ErrorStats, type LaserAssessment, type TreeFit, type TreeModel } from "../vision/laser.ts";
 import { loadSettings } from "../world/settings.ts";
 
-export type LabTab = "inclinazione" | "riprese" | "laser" | "rilievo" | "volumi" | "ipotesi" | "sezione" | "vista" | "cielo" | "acqua" | "origine" | "esporta" | "servizi" | "studi" | "indagine" | "vie" | "lidar" | "foto";
+export type LabTab = "parallasse" | "inclinazione" | "riprese" | "laser" | "rilievo" | "volumi" | "ipotesi" | "sezione" | "vista" | "cielo" | "acqua" | "origine" | "esporta" | "servizi" | "studi" | "indagine" | "vie" | "lidar" | "foto";
 
 const TABS: [LabTab, string][] = [
   ["indagine", "Indagine"],
@@ -28,6 +29,7 @@ const TABS: [LabTab, string][] = [
   ["vie", "Vie antiche"],
   ["foto", "Foto"],
   ["lidar", "LiDAR"],
+  ["parallasse", "Ombre e parallasse"],
   ["inclinazione", "Inclinazione"],
   ["riprese", "Riprese"],
   ["laser", "Laser"],
@@ -69,6 +71,7 @@ export type LabProps = {
   onTab: (tab: LabTab) => void;
   onPlates: (plates: ShadowPlate[]) => void;
   onStrata: (summary: StrataSummary) => void;
+  onStereo: (summary: StereoSummary | null) => void;
   onHypotheses: (list: Hypothesis[]) => void;
   onSection: (points: { x: number; z: number }[]) => void;
   onFlood: (level: number | null) => void;
@@ -131,6 +134,7 @@ export function LabPanel(props: LabProps) {
         {tab === "indagine" && <Inquiry {...props} />}
         {tab === "vie" && <AncientRoutes {...props} />}
         {tab === "lidar" && <LidarTab {...props} />}
+        {tab === "parallasse" && <StereoTab {...props} />}
         {tab === "inclinazione" && <LeanTab {...props} />}
         {tab === "foto" && <PhotoFind {...props} />}
       </div>
@@ -293,6 +297,7 @@ function Strata({ engine, expedition, versions, rereadCtx, plateCache, onPlates,
 const SOURCE_NAMES: Record<string, string> = {
   "OSM height": "Altezza scritta nella mappa",
   "OSM piani": "Piani scritti nella mappa",
+  "ombre e parallasse": "Ombre e parallasse",
   "ombre multi-data": "Ombre di più riprese",
   ombra: "Ombra di una ripresa",
   ripresa: "Corpo dedotto",
@@ -1214,6 +1219,7 @@ const SOURCE_DETAIL: [string, string][] = [
   ["OSM height", "Altezza scritta nella mappa"],
   ["OSM piani", "Piani scritti nella mappa × 3,2 m, più tetto e basamento tipici (da 1 a 3 m, misurati col laser)"],
   ["laser GEDI", "Misurata dal laser GEDI"],
+  ["ombre e parallasse", "Confronto di più riprese, in metri con le ombre"],
   ["ombre multi-data", "Ombre di più riprese"],
   ["ombra", "Ombra di una ripresa"],
   ["ripresa", "Corpo dedotto da tetto e ombra"],

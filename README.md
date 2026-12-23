@@ -4,13 +4,13 @@
 ![Node 24 o più recente](https://img.shields.io/badge/node-24-339933?logo=node.js&logoColor=white)
 ![three.js](https://img.shields.io/badge/three.js-r188-black?logo=three.js)
 ![WebGL2](https://img.shields.io/badge/WebGL-2-990000?logo=webgl&logoColor=white)
-![Test](https://img.shields.io/badge/test-154-success)
+![Test](https://img.shields.io/badge/test-167-success)
 
 Scegli un riquadro di Terra. Sestante ne legge la ripresa satellitare, la ricostruisce in 3D e ti ci fa camminare dentro in prima persona, con la borsa di strumenti di un ricercatore sul campo e un registro che si scrive da solo.
 
 Non è un visore di mappe: è un banco di lavoro. Ogni altezza dichiara da dove viene, ogni volume ha il suo intervallo d'errore, e dove uno strumento non può rispondere lo dice.
 
-> **In English.** Sestante turns any box of satellite imagery into a walkable 3D world and a field research bench: dated shots, shadow-derived heights checked against NASA's GEDI laser, national LiDAR, least-cost ancient routes, volume measurement, photo geolocation from the skyline, and hypothesis files with exportable reports. It runs locally on Node and three.js, works without API keys, and states the error of what it measures. The interface and documentation are in Italian.
+> **In English.** Sestante turns any box of satellite imagery into a walkable 3D world and a field research bench: dated shots, building heights from parallax and shadows across several captures with no laser involved, heights checked against NASA's GEDI laser, national LiDAR, least-cost ancient routes, volume measurement, photo geolocation from the skyline, and hypothesis files with exportable reports. It runs locally on Node and three.js, works without API keys, and states the error of what it measures. The interface and documentation are in Italian.
 
 ![Il Colosseo ricostruito dalla sua ripresa e dalla mappa, visto dal drone](docs/screenshots/colosseo.jpg)
 
@@ -42,6 +42,7 @@ Non è un visore di mappe: è un banco di lavoro. Ogni altezza dichiara da dove 
 | ![LiDAR](docs/screenshots/lidar.jpg) **LiDAR nazionale.** Stonehenge nel rilievo locale: il fossato e i tumuli che sulla foto si vedono appena. | ![Vie antiche](docs/screenshots/vie.jpg) **Vie antiche.** Il Gran San Bernardo: due vie di minor fatica e il corridoio delle alternative. |
 | ![Indagine](docs/screenshots/indagine.jpg) **Indagine.** "Cosa c'è di strano qui?": luoghi da visitare da indizi indipendenti, con le fonti saltate. | ![Fascicolo](docs/screenshots/fascicolo.jpg) **Fascicolo.** Prove a favore, contro e neutre di un'ipotesi, con rapporto esportabile. |
 | ![Viaggio nel tempo](docs/screenshots/viaggio.jpg) **Viaggio nel tempo.** Un cursore fra gli scatti dal 2011 al 2025, con la camera in orbita, esportabile in video. | ![Laser](docs/screenshots/laser.jpg) **Laser GEDI.** Quanto sbaglia ogni fonte di altezza, misurato da un laser sulla Stazione Spaziale. |
+| ![Ombre e parallasse](docs/screenshots/parallasse.jpg) **Ombre e parallasse.** Lione dal drone: le altezze di prima, quelle trovate confrontando le riprese, quelle del laser. | ![La scheda](docs/screenshots/parallasse-scheda.jpg) **Da dove viene la misura.** Ogni ripresa con la sua inclinazione, il suo sole e il suo parere sulla scala. |
 | ![Archivio](docs/screenshots/archivio.jpg) **Archivio.** Ogni indagine, con i suoi studi, ricerca nel testo, cestino ed esportazione. | ![Banco di prova](docs/screenshots/banco.jpg) **Banco di prova.** Zurigo: ombre, chiome e altezze lette dalla ripresa, confrontate col LiDAR nazionale fonte per fonte. |
 
 Immagini di sfondo nelle schermate: Esri, Maxar, Earthstar Geographics e la comunità degli utenti GIS, tramite Esri World Imagery e Wayback. Dati degli edifici © OpenStreetMap contributors. Rilievo laser di Stonehenge: Environment Agency, Open Government Licence.
@@ -71,7 +72,7 @@ Poi apri http://localhost:4173. Senza chiavi funziona già tutto ciò che usa fo
 | --- | --- |
 | `npm start` | Server di produzione sulla porta 4173, con la build in `dist/` |
 | `npm run dev` | Sviluppo con Vite e ricarica a caldo (usa anche la porta successiva) |
-| `npm test` | I 154 test, su scene sintetiche di cui si conosce la verità |
+| `npm test` | I 167 test, su scene sintetiche di cui si conosce la verità |
 | `npm run typecheck` | Controllo dei tipi |
 
 Variabili d'ambiente: `PORT` per la porta, `SESTANTE_DATA` per la cartella dei dati (predefinita `data/` nel progetto). Il server ascolta solo su `127.0.0.1`.
@@ -328,7 +329,9 @@ Le legge solo il server: non arrivano mai al browser, non finiscono nei salvatag
 
 ![Otto strumenti tenuti in mano, ripresi nel gioco](docs/screenshots/mani.jpg)
 
-- **Corpo, mani e abiti sono scolpiti.** Ossa, polpastrelli, stoffa e cuoio sono descritti come volumi continui che si fondono fra loro (campi di distanza), poi coperti da una pelle di triangoli con pieghe, cuciture e ombre delle fessure già dipinte. Uno scheletro di undici ossa piega camicia e pantaloni quando cammini, corri, salti o ti accovacci.
+- **Corpo, mani e abiti sono scolpiti.** Ossa, polpastrelli, stoffa e cuoio sono descritti come volumi continui che si fondono fra loro (campi di distanza), poi coperti da una pelle di triangoli con pieghe, cuciture e ombre delle fessure già dipinte. Uno scheletro di undici ossa piega camicia, pantaloni e spallacci quando cammini, corri, salti o ti accovacci.
+- **La testa ha le misure di una testa.** Mento-sommità, larghezza e lunghezza del cranio, zigomi e distanza fra le pupille sono quelli di un adulto medio, e un test li controlla al millimetro. Palpebre, narici, labbra e orecchie sono scolpite a parte, con un passo di un millimetro e mezzo. I capelli sono circa 760 ciocche pettinate una per una, sempre le stesse a ogni visita; sopracciglia e ciglia sono fatte allo stesso modo.
+- **Gli abiti cadono dove tirano.** Le pieghe partono da ascelle, gomiti, vita, cavallo e ginocchia. Gli spallacci passano sulla spalla, scendono sul petto e tornano allo zaino con una fettuccia; in tasca c'è la borraccia, sull'altro lato la corda, al collo un fazzoletto.
 - **Ogni presa ha la sua mano.** Sono ventiquattro: attorno a un apparecchio, sul bordo di un tablet, chiusa su un'asta, sopra la canna di un binocolo, sull'impugnatura del sestante. Sui quadranti il pollice corre lungo la ghiera, per non coprire la cifra da leggere; sugli apparecchi si stacca dal tasto e lo preme.
 - **Gli strumenti sono torniti e fresati.** Casse smussate, ghiere zigrinate, viti, guarnizioni, lenti trattate, cordini, cinturino cucito. Le grane di pelle, cuoio, stoffa, gomma, legno e metallo spazzolato sono calcolate, con un passo in metri.
 - **Il calcolo sta fuori dal gioco.** Una mano richiede uno o due secondi di processore e un corpo sei o sette, divisi fra più thread mentre ti guardi attorno. La prima volta che prendi uno strumento può comparire con un istante di ritardo. Cambiare spalle o corporatura scolpisce un corpo nuovo quando lasci il cursore; colori e statura cambiano subito.
@@ -347,6 +350,7 @@ Le legge solo il server: non arrivano mai al browser, non finiscono nei salvatag
 
 | Scheda | Cosa fa |
 | --- | --- |
+| Ombre e parallasse | Altezze di tutti gli edifici confrontando da quattro a dieci riprese satellitari, senza laser: quanto si spostano i tetti da una all'altra dà le proporzioni, le ombre danno i metri. Trova anche l'inclinazione di ogni ripresa, le foto pubblicate due volte e le date sbagliate. Vedi [Ombre e parallasse](#ombre-e-parallasse) |
 | Riprese | Legge tutti gli scatti insieme: altezze da più soli con margine d'errore, edifici datati fra due riprese, disaccordi fra mappa e ombre |
 | Laser | Impronte GEDI sul riquadro, ritagliate da NASA: misura quanto sbaglia ogni fonte di altezza e può fissare quelle non mappate |
 | Rilievo | Differenza fra NASADEM (2000) e Copernicus (circa 2011–2015): cosa è cresciuto o scomparso a grana di 30 m |
@@ -465,7 +469,7 @@ In Italia il portale nazionale permette di scaricare solo il modello a 20 m: l'1
 
 **Dove è questa foto.** Carichi una foto con il profilo del paesaggio: la linea del cielo si legge da sola, si corregge a mano e si confronta da ogni punto dell'area con il rilievo, per obiettivi diversi. Le ombre di un oggetto verticale danno il Sole, e da lì l'ora o le date possibili. È una pista: su foto reali di Zermatt il punto migliore è caduto da 0,5 a 2,7 km dal vero, con esito sempre "ambiguo".
 
-**L'alter-ego.** Un corpo con altezza, spalle e corporatura vere, che fissa occhi e falcata. L'altezza dichiarata va dalla suola degli scarponi alla sommità del cranio: il cappello ne sporge di quattro centimetri. Volto, abiti e zaino sono inventati e servono solo a dare la scala. Lo guardi da fuori con X, e lo strumento Alter-ego confronta tutto con te e ne lascia copie accanto agli oggetti.
+**L'alter-ego.** Un corpo con altezza, spalle e corporatura vere, che fissa occhi e falcata. L'altezza dichiarata va dalla suola degli scarponi alla sommità del cranio: il cappello ne sporge di quasi quattro centimetri. Volto, capelli, abiti e zaino sono inventati e servono solo a dare la scala; i colori di pelle, capelli, camicia e pantaloni si scelgono in **Regola**. Lo guardi da fuori con X, e lo strumento Alter-ego confronta tutto con te e ne lascia copie accanto agli oggetti.
 
 **L'archivio.** Dalla pagina iniziale ritrovi ogni indagine con miniatura, ricerca nel testo, stato e cestino, e la esporti come pacchetto con le foto dentro. Una ripresa si salva dallo Studio senza scendere. Il tasto K salva uno studio: posizione, sguardo, ora, meteo, scatto e strato. Tutti tornano con un clic.
 
@@ -503,7 +507,7 @@ Ogni numero dichiara la sua fonte. La scheda di un edificio dice se l'altezza è
 | Edifici | OSM: sagome, cortili, parti, forme del tetto, materiali. Co-registrati sulla lastra |
 | Sole dello scatto | Direzione delle ombre attorno agli edifici più data di acquisizione: ne esce l'istante dello scatto. Se almeno dieci edifici di altezza nota indicano un sole lontano più di 24° da quello della data, la data è messa in dubbio e vale il sole letto dagli edifici |
 | Vegetazione e ombre su lastre con dominante | Il verde in eccesso di strade e tetti mappati è la dominante della lastra e viene tolto prima di classificare. Sull'asfalto mappato decide la sua soglia, se sole e ombra formano due popolazioni; altrimenti la lastra è segnalata come "a ombre deboli" |
-| Altezze mancanti | Lunghezza dell'ombra × tangente del sole, tarata sugli edifici di altezza nota. Un'ombra fermata dal palazzo di fronte dà solo un'altezza minima, indicata come tale nella scheda dell'edificio. Con tutte le riprese lette: mediana pesata fra più date, con margine d'errore. Un'altezza scritta sulla mappa non viene mai sovrascritta |
+| Altezze mancanti | Lunghezza dell'ombra × tangente del sole, tarata sugli edifici di altezza nota. Un'ombra fermata dal palazzo di fronte dà solo un'altezza minima, indicata come tale nella scheda dell'edificio. Con tutte le riprese lette: mediana pesata fra più date, con margine d'errore. Con almeno quattro riprese satellitari, il confronto fra loro misura quasi tutti i tetti insieme (vedi [Ombre e parallasse](#ombre-e-parallasse)). Un'altezza scritta sulla mappa non viene mai sovrascritta |
 | Alberi, quali tenere | Una chioma sotto i 2 m di raggio è tenuta solo se la rete FLAIR vi vede un albero o se la mappa ne mette uno. Il rilievo laser ha mostrato che più della metà degli alberi letti dalla ripresa stava su prati, siepi od ombre, e due su tre di quelli piccoli: togliendoli gli alberi calano del 18–55% secondo il riquadro, la copertura delle chiome vere cambia di non più di tre punti, e la quota di alberi su qualcosa più alto di 3 m sale (Amsterdam dal 46 al 67%, Parigi dal 44 al 49%, Londra dal 49 al 52%, Zurigo dal 34 al 43%). Il banco di prova riporta questa quota |
 | Alberi, altezza | Dove c'è un rilievo laser, il pulsante **Edifici e alberi dal laser** dà a ogni albero il punto più alto che il laser vede sotto la parte interna della sua chioma, lontano dagli edifici. Un albero letto dalla ripresa dove il laser non vede nulla sopra i 3 m viene tolto; gli alberi della mappa restano. Su sei riquadri ne sono stati tolti da 0 a 417, e l'altezza mediana è passata per esempio da 7,7 a 10,8 m a Zurigo. Senza rilievo l'altezza del singolo albero resta poco attendibile: letta dalla ripresa ha correlazione da 0 a 0,4 col laser, e la scheda dell'albero lo dice. Il rilievo ha una data sua: un albero piantato o tagliato dopo non torna |
 | Suolo sotto le chiome | Dall'alto si vede solo la chioma. Dove ora sta un albero 3D, il suolo sotto è ricostruito dai dintorni come le ombre tolte: prato, vialetto o asfalto, secondo ciò che lo circonda. La prima nota dell'indagine dice quanti metri quadrati sono ricostruiti; è un'ipotesi, non un'osservazione |
@@ -608,8 +612,62 @@ Un satellite guarda quasi sempre un po' di sbieco: ciò che sta in piedi compare
 La scheda **Inclinazione** del Laboratorio la misura così dove esiste un rilievo con edifici e chiome (circa 10 secondi). Altrove la si regola a mano: si spostano due cursori finché i contorni dei tetti, disegnati sulla foto alla quota della gronda, combaciano con i tetti veri. Il valore si salva con l'indagine, dichiara se viene dal rilievo o dalla mano, e vale solo per la ripresa su cui è stato fissato. Con l'inclinazione i tetti leggono la foto nel punto in cui il satellite li ha visti, invece della strada o della facciata accanto: un tetto di 20 m a Londra si sposta di quasi 6 m.
 
 Cosa non ha funzionato, perché non venga ritentato alla cieca:
-- **Stime automatiche senza rilievo.** Sono state provate sui bordi dei tetti in cinque varianti e sbagliavano di circa 3 m a 20 m d'altezza, poco meglio che ignorare l'inclinazione. Quando gli edifici sono alti più o meno uguale, uno spostamento della mappa e un'inclinazione producono lo stesso effetto. Nemmeno la simmetria delle strade separa le due cose sulle riprese satellitari, perché ombre e facciate inclinate coprono un lato della via.
+- **Stime automatiche su una ripresa sola.** Sono state provate sui bordi dei tetti in cinque varianti e sbagliavano di circa 3 m a 20 m d'altezza, poco meglio che ignorare l'inclinazione. Quando gli edifici sono alti più o meno uguale, uno spostamento della mappa e un'inclinazione producono lo stesso effetto. Nemmeno la simmetria delle strade separa le due cose sulle riprese satellitari, perché ombre e facciate inclinate coprono un lato della via. Confrontando più riprese invece si trova: vedi [Ombre e parallasse](#ombre-e-parallasse).
 - **Colore delle facciate dalla foto.** Una facciata di sei piani occupa 4–8 pixel, e con gli errori residui la lettura finiva su tetti e strade. Sulla ripresa di Londra, che ha una dominante verde, i mattoni diventavano grigio-verdi. Le facciate restano disegnate.
+
+### Ombre e parallasse
+
+Ogni satellite guarda da un lato diverso. Fra due riprese dello stesso posto ogni tetto si sposta quindi in proporzione alla sua altezza, e il suolo aperto resta fermo. La scheda **Ombre e parallasse** del Laboratorio usa questo spostamento per misurare tutti gli edifici insieme, senza laser e senza conoscere altezze in partenza.
+
+![Lione dal drone: altezze di prima, da ombre e parallasse, dal laser](docs/screenshots/parallasse.jpg)
+
+*Lo stesso isolato di Lione. A sinistra le altezze di prima (piani della mappa, ombra di una ripresa, stime), al centro quelle trovate confrontando dieci riprese, a destra quelle del rilievo IGN, mai mostrato al metodo.*
+
+**Come funziona.**
+
+1. **Coppie.** Ogni tetto e ogni pezzo di suolo aperto viene cercato in un'altra ripresa: ne esce quanto si è spostato.
+2. **Geometria.** Spostamento e inclinazione di ogni ripresa e altezza relativa di ogni tetto si risolvono insieme. Il suolo, che è a quota zero, fissa l'origine.
+3. **Altezza di ogni tetto.** Si provano 65 altezze: a quella giusta tutte le riprese mostrano lo stesso tetto nello stesso punto. Se il massimo non è netto, l'edificio resta com'era.
+4. **Appoggio sulla mappa.** Uno spostamento e un'inclinazione comuni a tutte le riprese si trovano dai contorni delle sagome, che devono cadere sui bordi in tutte le foto insieme. Su una foto sola non si riusciva.
+5. **Metri.** La scena si illumina col sole di ogni data, e il suolo passa dal buio alla luce dove finiscono le ombre. È una sola incognita per centinaia di edifici, e ogni ripresa dà una risposta indipendente. Dove almeno venti edifici hanno i piani sulla mappa, contano anche quelli: la scala è la media fra ombre e piani, e l'altezza di ognuno di quegli edifici è la media fra le riprese e i suoi piani. Se le due non vanno d'accordo, il margine si allarga.
+
+**Quanto sbaglia.** Riquadri di 600 m nel centro di undici città, giudicati dal laser (altezza mediana del tetto). Parigi, Lione, Anversa e Londra sono servite a costruire il metodo; le altre sette sono state scelte prima di vedere un solo risultato. La scala di ogni città è tarata sulle altre, mai su sé stessa.
+
+| Centro di | Foto | Tetti netti | Correlazione | Scala trovata / vera | Errore tipico | 80% entro | Tutti alti uguali | Piani | Giudizio del metodo |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Parigi, Bastiglia | 8 | 93% | 0,92 | 1,10 | 2,6 m | 4,3 m | 3,6 m | 1,7 m | affidabile |
+| Lione, Presqu'île | 10 | 99% | 0,89 | 1,09 | 2,2 m | 3,2 m | 1,6 m | 5,6 m | affidabile |
+| Anversa | 4 | 94% | 0,84 | 1,09 | 2,0 m | 3,8 m | 2,3 m | — | affidabile |
+| Londra, City | 6 | 75% | 0,67 | — | — | — | 3,9 m | 5,5 m | rifiutata |
+| Nizza | 7 | 94% | 0,82 | 0,96 | 1,1 m | 2,1 m | 2,6 m | — | affidabile |
+| Rennes | 8 | 96% | 0,73 | 0,96 | 1,8 m | 3,8 m | 2,7 m | 3,9 m | affidabile |
+| Montpellier | 8 | 99% | 0,81 | 0,97 | 1,7 m | 2,9 m | 1,4 m | 2,3 m | affidabile |
+| Nantes | 9 | 96% | 0,81 | 0,88 | 2,4 m | 4,1 m | 2,4 m | 3,4 m | affidabile |
+| Marsiglia | 6 | 91% | 0,65 | — | — | — | 2,3 m | 2,3 m | rifiutata |
+| Bristol | 6 | 71% | 0,89 | 1,04 | 3,2 m | 5,5 m | 4,1 m | 2,1 m | rifiutata |
+| Leeds | 6 | 80% | 0,72 | — | — | — | 2,6 m | 1,7 m | rifiutata |
+
+L'errore tipico è quello sotto cui sta metà degli edifici. "Tutti alti uguali" è l'errore di chi desse a ogni edificio l'altezza mediana vera, che nessuno conosce in partenza: dove gli edifici si somigliano è difficile da battere, e infatti a Lione e a Montpellier il metodo fa peggio e a Nantes fa pari. "Piani" è l'errore di piani × 3,2 m sugli edifici che li hanno sulla mappa: a Parigi e a Bristol restano migliori, a Lione, Rennes, Montpellier e Nantes no. Dove il metodo si dichiara affidabile l'errore tipico va da 1,1 a 2,6 m, la scala sbaglia dell'8% e il margine scritto sulla scheda dell'edificio (almeno 2 m più il 12% dell'altezza) contiene in media l'87% delle altezze vere. Le soglie e il modo di unire ombre e piani sono stati però fissati dopo aver visto tutte e undici le città: su una nuova l'errore può essere maggiore.
+
+**Nel programma vero**, sugli edifici che cambiano altezza e misurando dal suolo al colmo: a Lione l'errore tipico passa da 6,3 a 1,3 m (384 edifici), a Parigi da 1,6 a 2,3 m (287). A Parigi quindi **peggiora**: i piani della mappa erano già buoni, e senza un laser il programma non può accorgersene. Un pulsante rimette le altezze di prima.
+
+**Quando si rifiuta.** Il metodo giudica sé stesso senza il laser, e in quattro città su undici non lascia applicare le altezze:
+- **meno dell'80% di tetti netti** (Londra, Bristol): torri a gradoni, o riprese prese tutte dallo stesso lato. Con quattro riprese di Parigi quasi parallele i tetti netti erano il 39% e l'errore 10 m;
+- **meno di tre riprese d'accordo sulle ombre** (Londra, Marsiglia, Leeds). I piani da soli non bastano a dare i metri.
+
+**Foto doppie e date sbagliate.** L'archivio pubblica a volte la stessa fotografia con due date. Ad Anversa quella del 28 giugno 2018 è la stessa del 15 settembre 2016, a Nizza quella del 10 agosto 2018 è la stessa del 27 agosto 2015. Le ombre dicono quale data è vera: ad Anversa, col sole di fine giugno, gli edifici dovrebbero essere alti 1,8 volte tanto. La scheda lo segnala.
+
+**L'inclinazione senza rilievo.** Lo stesso calcolo dà l'inclinazione assoluta di ogni ripresa. Nella città sintetica dei test torna entro 0,08 metri per metro. Se la ripresa in uso è fra quelle confrontate, e a terra combacia con la mappa entro un metro e mezzo, un pulsante la salva. Spesso non combacia: il programma appoggia le sagome ai tetti della foto, e su una ripresa inclinata il suolo resta spostato (di circa 4 m a Lione, nell'agosto 2025). Ora lo si misura; correggerlo è ancora da fare.
+
+Cosa è stato provato e scartato, o sbagliato:
+- **La prima taratura delle ombre era illusoria.** Su Parigi, Lione e Anversa bastava dividere per 0,92, e la scala tornava entro il 3%. Nelle città mai viste la scala veniva bassa dell'11–22%. Ora il fattore è 0,83, misurato su otto città, con un errore di circa il 10% che la scheda dichiara.
+- **Perché le ombre danno una misura bassa.** In una città sintetica fatta di blocchi il fattore è 1,01: la geometria è giusta. Mettendo la superficie vera del laser al posto dei blocchi, in sei città sale a 0,90–0,99. L'ombra la gettano gronde e ali basse, non il centro del tetto, e il resto si perde negli errori delle singole altezze.
+- **Tre spiegazioni smentite:** i cortili (usando solo il suolo lungo le strade non cambia nulla), gli edifici non misurati, i punti che più edifici possono ombreggiare.
+- **"Ombre e piani sbagliano sempre per difetto, quindi vale la maggiore."** Sembrava vero su quattro città. Su otto la media delle due regge meglio.
+- **Sostituire i piani della mappa con le riprese.** A Parigi l'errore saliva da 1,6 a 3,0 m, contro i 2,3 di adesso. Le due letture sbagliano per ragioni diverse, quindi ora valgono insieme: a Montpellier, sugli edifici coi piani, si passa da 1,5 a 0,7 m.
+- **Appoggiare ogni altezza a quelle dei vicini** migliora fino a mezzo metro le città difficili e poco o nulla le altre: non vale la complicazione.
+- **Foto doppie riconosciute dalla somiglianza generale.** Due passaggi diversi su Lione, quasi dallo stesso punto, venivano scambiati per la stessa foto. Ora il confronto è per tessere e senza spostamenti: le foto uguali danno almeno 0,99, le diverse al massimo 0,85.
+- **Con tre riprese** (Manchester) l'errore era di 7–8 m. Le ortofoto aeree non servono, perché sono mosaici di molti sguardi, ognuno inclinato a modo suo.
 
 ### Banco di prova col LiDAR
 
@@ -718,7 +776,7 @@ AHN, IGN LiDAR HD, Environment Agency, swisstopo, Digitaal Vlaanderen, Geobasis 
 ```
 server/       proxy e cache tessere, Wayback, OSM, meteo, dati della Terra, NASA, chiavi, scarichi, salvataggi, rete di segmentazione
 src/core/     geodesia, sole e luna, archeoastronomia, rilievo, API, tipi
-src/vision/   fotolettura della lastra, lettura multi-data, banco delle ombre (codice puro) e filtri
+src/vision/   fotolettura della lastra, lettura multi-data, altezze da ombre e parallasse, banco delle ombre (codice puro) e filtri
 src/atlas/    Atlante, Studio, ripresa manuale
 src/field/    caricamento del campo, strumenti, laboratorio, indagine, fascicolo, vie, viaggio nel tempo, foto
 src/world/    motore: terreno, edifici, vegetazione, cielo, nuvole, post-processing, collisioni, audio, strumenti in mano, misure nel mondo, corpo e mani scolpiti
@@ -742,6 +800,7 @@ Tecnologie: Node con TypeScript nativo e `node:sqlite` sul server; React 19, Map
 - Il suolo oltre il riquadro è un mosaico a bassa risoluzione, senza edifici.
 - Dove SRTM ha già registrato una struttura massiccia, come le piramidi di Giza, il rilievo e l'edificio mappato si sovrappongono.
 - Le altezze lette dalle ombre risentono dell'inclinazione del satellite e di ciò su cui cade l'ombra: sono stime, e la scheda ne riporta l'attendibilità. Misurano il livello della gronda, non il colmo. Dove asfalto al sole e in ombra non si distinguono, come nel riquadro di Parigi, lo scarto tipico supera i 7 m: la lastra viene segnalata e quelle letture non decidono l'altezza dell'edificio.
+- Ombre e parallasse vuole almeno quattro fotografie satellitari diverse: fra ventinove centri con un rilievo laser, sedici le avevano. Non legge i tetti sotto i 90 m² né quelli a meno di 21 m dal bordo del riquadro, dà un'altezza sola per sagoma, e la sua scala porta un errore di circa il 10% comune a tutti gli edifici. Dove le torri a gradoni sono molte, come nella City di Londra, si rifiuta.
 - La datazione degli edifici può sbagliare con alberi e cantieri, e sul Colosseo non esiste una verità di confronto: ogni voce riporta la certezza e va controllata a occhio. Gli scatti con la sola data di pubblicazione non contribuiscono.
 - Il banco delle ombre si confonde dove altri edifici o alberi proiettano ombra sulla stessa zona.
 - La rete FLAIR è addestrata in Francia su foto aeree a 0,2 m da aprile a novembre: su riprese satellitari, altrove e d'inverno vede meno, e la sua combinazione con le regole è tarata su undici riquadri europei.

@@ -1,0 +1,1096 @@
+import { equationOfTime, sunPosition } from "../core/solar.ts";
+import { boundarySamples, fillRing } from "./analyze.ts";
+
+/**
+ * Heights from several plates of the same place. Each satellite looked from its own side, so a roof lands at
+ * ground + shift + lean x height, with a shift and a lean of the plate's own: between two plates every roof moves in
+ * proportion to its height, and the open ground does not. That gives all heights up to one common factor. The factor
+ * comes from the shadows: the whole scene is lit with each plate's sun, and the ground turns from dark to bright where
+ * the shadows end. One unknown for hundreds of buildings, and one independent answer per plate.
+ *
+ * Pure code on a grid of square cells, x east, y south. No height known beforehand is used.
+ */
+export type StereoPlate = { key: string; date: string | null; lum: Float32Array | Uint8Array };
+/** `storeys` as written on the map, when they are. */
+export type StereoFootprint = { id: string; rings: number[][]; storeys?: number | null };
+export type StereoInput = {
+  plates: StereoPlate[];
+  w: number;
+  h: number;
+  /** Side of a cell, metres. */
+  cell: number;
+  lat: number;
+  lon: number;
+  footprints: StereoFootprint[];
+  /** Cells whose darkness says nothing about shadows: water. */
+  avoid?: Uint8Array;
+};
+
+export type ShadowStep = { scale: number; error: number; jump: number; width: number; hour: number; azimuth: number; altitude: number };
+export type StereoPlateRead = {
+  key: string;
+  date: string | null;
+  /** Metres the plate shifts what stands, per metre of height, east and south. */
+  leanX: number;
+  leanZ: number;
+  shiftX: number;
+  shiftZ: number;
+  /** What this plate's shadows alone say of the common factor, over the one kept: 1 agrees. Null without a readable edge. */
+  ratio: number | null;
+  /** `usata` takes part in the factor; `lunga` its shadows end on walls, not on the ground; `data` the sun of its date cannot throw them. */
+  state: "usata" | "senza bordo" | "lunga" | "discorde" | "data" | "senza data";
+  /** Another plate that is this very photograph, published under a second date. */
+  twin: string | null;
+  step: ShadowStep | null;
+};
+export type StereoHeight = { id: string; h: number; spread: number; sure: boolean };
+export type StereoResult = {
+  heights: StereoHeight[];
+  plates: StereoPlateRead[];
+  /** Metres of the median building; null when nothing gives a unit and the heights stay in proportion only. */
+  scale: number | null;
+  /** The same from shadows alone and from mapped storeys alone. Kept is the geometric mean: each errs by a tenth, on its own. */
+  shadowScale: number | null;
+  floorScale: number | null;
+  floorCount: number;
+  /** Share of the roofs whose height stands out clearly. Under four fifths the town is too tangled for this method. */
+  clear: number;
+  /** Fit to be used in place of other sources. */
+  sound: boolean;
+  /** Plates that agree on the factor, and how far apart they are, as a share. */
+  agree: number;
+  scatter: number;
+  /** Largest difference of lean between two plates, metres per metre. */
+  opening: number;
+  reason: string | null;
+};
+
+const SEARCH = 18;
+const MARGIN = 21;
+const REL_FROM = 0.1;
+const REL_STEP = 0.05;
+const REL = Array.from({ length: 65 }, (_, i) => REL_FROM + i * REL_STEP);
+/** Every other height: enough while the plates are still being set in place. */
+const REL_ROUGH = REL.filter((_, i) => i % 2 === 0);
+/**
+ * What the shadows say over what the laser says of the median roof, in eight European towns. In an invented town of plain
+ * blocks it is 1. Real shadows are thrown by eaves and low wings, not by the middle of the roof: with the laser's true
+ * surface in place of blocks it rises to 0.90-0.99, and the rest is lost to the errors of the single heights.
+ */
+export const SHADOW_SHORTFALL = 0.83;
+/** Metres to the middle of the roof from the storeys on the map: what they were worth in seven of those centres. */
+export const storeysHeight = (storeys: number) => (3.2 * storeys + 1.2) / 0.84;
+
+/**
+ * Height of one roof, in units of the median building, when the map also gives its storeys: the plates and the storeys
+ * err independently, so their mean beats both once they share one unit. `perUnit` is what the unit is worth in storeys.
+ * Half their disagreement joins the spread.
+ */
+export function withStoreys(rel: number, spread: number, storeys: number | null | undefined, perUnit: number | null) {
+  if (!storeys || !perUnit || rel <= 0) return { rel, spread };
+  const told = storeysHeight(storeys) / perUnit;
+  return { rel: Math.sqrt(rel * told), spread: Math.max(spread, Math.abs(rel - told) / 2) };
+}
+
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+/** Storeys are asked for the factor only when enough buildings carry them. */
+const FLOORS_NEEDED = 20;
+export const CLEAR_NEEDED = 0.8;
+/** Plates disagree by up to a fifth on their own; a sun this far off is another day's. */
+const WRONG_DATE = 1.35;
+const SAME_PHOTO = 0.95;
+
+const quantile = (values: number[], q: number) => {
+  const s = [...values].sort((a, b) => a - b);
+  return s.length ? s[Math.min(s.length - 1, Math.floor(q * s.length))]! : 0;
+};
+
+/** Three box blurs, close to a Gaussian. */
+export function blur(source: Float32Array | Uint8Array, w: number, h: number, sigma: number) {
+  let a = Float32Array.from(source);
+  if (sigma < 0.3) return a;
+  let b = new Float32Array(a.length);
+  const ideal = Math.sqrt((12 * sigma * sigma) / 3 + 1);
+  let low = Math.floor(ideal);
+  if (low % 2 === 0) low--;
+  const small = Math.round((12 * sigma * sigma - 3 * low * low - 12 * low - 9) / (-4 * low - 4));
+  for (let pass = 0; pass < 3; pass++) {
+    const r = ((pass < small ? low : low + 2) - 1) / 2;
+    if (r < 1) continue;
+    const n = 2 * r + 1;
+    for (let y = 0; y < h; y++) {
+      const o = y * w;
+      let sum = 0;
+      for (let i = -r; i <= r; i++) sum += a[o + clamp(i, 0, w - 1)]!;
+      for (let x = 0; x < w; x++) {
+        b[o + x] = sum / n;
+        sum += a[o + Math.min(w - 1, x + r + 1)]! - a[o + Math.max(0, x - r)]!;
+      }
+    }
+    [a, b] = [b, a];
+    const run = new Float64Array(w);
+    for (let i = -r; i <= r; i++) {
+      const o = clamp(i, 0, h - 1) * w;
+      for (let x = 0; x < w; x++) run[x]! += a[o + x]!;
+    }
+    for (let y = 0; y < h; y++) {
+      const o = y * w;
+      const add = Math.min(h - 1, y + r + 1) * w;
+      const drop = Math.max(0, y - r) * w;
+      for (let x = 0; x < w; x++) {
+        b[o + x] = run[x]! / n;
+        run[x]! += a[add + x]! - a[drop + x]!;
+      }
+    }
+    [a, b] = [b, a];
+  }
+  return a;
+}
+
+/** Texture alone: slow changes of brightness taken out, contrast made even. One byte per cell. */
+function texture(lum: Float32Array | Uint8Array, w: number, h: number, fine: number, broad: number, even: number) {
+  const a = blur(lum, w, h, fine);
+  const b = blur(lum, w, h, broad);
+  const sq = new Float32Array(a.length);
+  for (let k = 0; k < a.length; k++) {
+    a[k]! -= b[k]!;
+    sq[k] = a[k]! * a[k]!;
+  }
+  const power = blur(sq, w, h, even);
+  const out = new Int8Array(a.length);
+  for (let k = 0; k < a.length; k++) out[k] = clamp(Math.round((a[k]! / (Math.sqrt(Math.max(0, power[k]!)) + 3)) * 32), -127, 127);
+  return out;
+}
+
+/** Strength of the edges against their surroundings, so that one white roof does not outshout a street. */
+function edges(lum: Float32Array | Uint8Array, w: number, h: number, cell: number) {
+  const l = new Float32Array(lum.length);
+  for (let k = 0; k < l.length; k++) l[k] = Math.log(Math.max(0, lum[k]!) + 8);
+  const s = blur(l, w, h, 0.48 / cell);
+  const g = new Float32Array(l.length);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const k = y * w + x;
+    const dx = s[k + 1]! - s[k - 1]! + 0.5 * (s[k + 1 - w]! - s[k - 1 - w]! + s[k + 1 + w]! - s[k - 1 + w]!);
+    const dy = s[k + w]! - s[k - w]! + 0.5 * (s[k + w - 1]! - s[k - w - 1]! + s[k + w + 1]! - s[k - w + 1]!);
+    g[k] = Math.hypot(dx, dy);
+  }
+  const mean = blur(g, w, h, 7 / cell);
+  const out = new Uint8Array(l.length);
+  for (let k = 0; k < l.length; k++) out[k] = Math.round(Math.min(3, g[k]! / (mean[k]! + 1e-3)) * 80);
+  return out;
+}
+
+type Patch = { x: Int32Array; y: Int32Array; cx: Int32Array; cy: Int32Array };
+type Roof = Patch & { id: string; ox: Float32Array; oy: Float32Array; area: number; index: number };
+type Frame = { fine: Int8Array; coarse: Int8Array; edge: Uint8Array };
+const COARSE = 4;
+
+function patchOf(cells: number[], w: number, limit: number): Patch {
+  const n = Math.min(limit, cells.length);
+  const x = new Int32Array(n);
+  const y = new Int32Array(n);
+  for (let i = 0; i < n; i++) {
+    const k = cells[Math.floor((i * cells.length) / n)]!;
+    x[i] = k % w;
+    y[i] = Math.floor(k / w);
+  }
+  const seen = new Set<number>();
+  const cw = Math.ceil(w / COARSE);
+  for (const k of cells) seen.add(Math.floor(Math.floor(k / w) / COARSE) * cw + Math.floor((k % w) / COARSE));
+  const list = [...seen];
+  const m = Math.min(220, list.length);
+  const cx = new Int32Array(m);
+  const cy = new Int32Array(m);
+  for (let i = 0; i < m; i++) {
+    const k = list[Math.floor((i * list.length) / m)]!;
+    cx[i] = k % cw;
+    cy[i] = Math.floor(k / cw);
+  }
+  return { x, y, cx, cy };
+}
+
+/** Correlation of a patch of one image with another, moved by whole cells. */
+function correlate(t: Float32Array, image: Int8Array, w: number, h: number, xs: Int32Array, ys: Int32Array, dx: number, dy: number) {
+  let s = 0;
+  let q = 0;
+  let p = 0;
+  const n = t.length;
+  for (let i = 0; i < n; i++) {
+    const x = xs[i]! + dx;
+    const y = ys[i]! + dy;
+    if (x < 0 || y < 0 || x >= w || y >= h) return -1;
+    const v = image[y * w + x]!;
+    s += v;
+    q += v * v;
+    p += v * t[i]!;
+  }
+  return p / Math.sqrt(Math.max(1, q - (s * s) / n));
+}
+
+function template(image: Int8Array, w: number, xs: Int32Array, ys: Int32Array) {
+  const n = xs.length;
+  const t = new Float32Array(n);
+  let s = 0;
+  for (let i = 0; i < n; i++) s += t[i] = image[ys[i]! * w + xs[i]!]!;
+  let q = 0;
+  for (let i = 0; i < n; i++) {
+    t[i]! -= s / n;
+    q += t[i]! * t[i]!;
+  }
+  const f = 1 / Math.sqrt(Math.max(1, q));
+  for (let i = 0; i < n; i++) t[i]! *= f;
+  return t;
+}
+
+/** Where a patch of plate a is found in plate b: shift in metres, how alike, and how far ahead of the second best place. */
+function match(a: Frame, b: Frame, p: Patch, w: number, h: number, cell: number): [number, number, number] {
+  const cw = Math.ceil(w / COARSE);
+  const ch = Math.ceil(h / COARSE);
+  const r = Math.ceil(SEARCH / cell / COARSE);
+  const side = 2 * r + 1;
+  const ct = template(a.coarse, cw, p.cx, p.cy);
+  const map = new Float32Array(side * side);
+  for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) map[j * side + i] = correlate(ct, b.coarse, cw, ch, p.cx, p.cy, i - r, j - r);
+  const peaks: { v: number; i: number; j: number }[] = [];
+  for (let j = 1; j < side - 1; j++) for (let i = 1; i < side - 1; i++) {
+    const v = map[j * side + i]!;
+    let top = true;
+    for (let q = -1; q <= 1 && top; q++) for (let o = -1; o <= 1; o++) if ((q || o) && map[(j + q) * side + i + o]! > v) top = false;
+    if (top) peaks.push({ v, i, j });
+  }
+  peaks.sort((m, n) => n.v - m.v);
+  const t = template(a.fine, w, p.x, p.y);
+  const found: { v: number; x: number; y: number }[] = [];
+  for (const peak of peaks.slice(0, 4)) {
+    let [x, y] = [(peak.i - r) * COARSE, (peak.j - r) * COARSE];
+    let v = -1;
+    for (const [reach, step] of [[6, 2], [1, 1], [1, 1]] as const) {
+      let [bx, by] = [x, y];
+      v = -1;
+      for (let dy = -reach; dy <= reach; dy += step) for (let dx = -reach; dx <= reach; dx += step) {
+        const c = correlate(t, b.fine, w, h, p.x, p.y, x + dx, y + dy);
+        if (c > v) [v, bx, by] = [c, x + dx, y + dy];
+      }
+      [x, y] = [bx, by];
+    }
+    found.push({ v, x, y });
+  }
+  found.sort((m, n) => n.v - m.v);
+  const best = found[0];
+  if (!best || best.v <= 0) return [0, 0, 0];
+  const rival = found.find((f) => Math.hypot(f.x - best.x, f.y - best.y) * cell > 2);
+  const lead = best.v - Math.max(0, rival?.v ?? 0);
+  return [best.x * cell, best.y * cell, clamp((best.v - 0.25) / 0.5, 0, 1) * clamp(lead / 0.15, 0, 1)];
+}
+
+/**
+ * How alike two plates are, tile by tile, without moving either: the median over tiles of 20 m. The same photograph
+ * published twice gives 0.99 or more even when part of it was replaced; two passes from nearly the same side stay under
+ * 0.86, because cars, awnings and shadows moved.
+ */
+export function likeness(a: Int8Array, b: Int8Array, w: number, h: number, tile: number) {
+  const values: number[] = [];
+  for (let y = 0; y + tile <= h; y += tile * 2) for (let x = 0; x + tile <= w; x += tile * 2) {
+    let [n, sa, sb, aa, bb, ab] = [0, 0, 0, 0, 0, 0];
+    for (let q = y; q < y + tile; q += 2) for (let p = x; p < x + tile; p++) {
+      const u = a[q * w + p]!;
+      const v = b[q * w + p]!;
+      n++;
+      sa += u;
+      sb += v;
+      aa += u * u;
+      bb += v * v;
+      ab += u * v;
+    }
+    values.push((ab - (sa * sb) / n) / Math.sqrt(Math.max(1, aa - (sa * sa) / n) * Math.max(1, bb - (sb * sb) / n)));
+  }
+  return quantile(values, 0.5);
+}
+
+/** Gaussian elimination with two right-hand columns. */
+function solve2(A: Float64Array, b: Float64Array, n: number) {
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(A[r * n + c]!) > Math.abs(A[p * n + c]!)) p = r;
+    if (p !== c) {
+      for (let k = 0; k < n; k++) [A[c * n + k], A[p * n + k]] = [A[p * n + k]!, A[c * n + k]!];
+      for (let k = 0; k < 2; k++) [b[c * 2 + k], b[p * 2 + k]] = [b[p * 2 + k]!, b[c * 2 + k]!];
+    }
+    const d = A[c * n + c]! || 1e-9;
+    for (let r = c + 1; r < n; r++) {
+      const f = A[r * n + c]! / d;
+      if (!f) continue;
+      for (let k = c; k < n; k++) A[r * n + k]! -= f * A[c * n + k]!;
+      b[r * 2]! -= f * b[c * 2]!;
+      b[r * 2 + 1]! -= f * b[c * 2 + 1]!;
+    }
+  }
+  for (let c = n - 1; c >= 0; c--) for (let k = 0; k < 2; k++) {
+    let v = b[c * 2 + k]!;
+    for (let j = c + 1; j < n; j++) v -= A[c * n + j]! * b[j * 2 + k]!;
+    b[c * 2 + k] = v / (A[c * n + c]! || 1e-9);
+  }
+  return b;
+}
+
+export type Geometry = { sx: Float64Array; sy: Float64Array; lx: Float64Array; ly: Float64Array };
+
+/**
+ * Shift and lean of every plate from the movements between pairs, roofs and ground together. The ground has height zero:
+ * it fixes the origin and the sign, which roofs of similar height leave open.
+ */
+function untangle(moves: Float64Array[], pairs: [number, number][], plates: number, roofs: number, count: number): Geometry | null {
+  let seed = 7;
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  let best: { cost: number; g: Geometry } | null = null;
+  const m = 2 * plates;
+  for (let start = 0; start < 6; start++) {
+    const h = new Float64Array(count);
+    for (let q = 0; q < roofs; q++) h[q] = 0.6 + random() * 0.8;
+    const W = moves.map((row) => Float64Array.from({ length: count }, (_, q) => row[q * 3 + 2]! * (q < roofs ? 1 : 0.7)));
+    let sol: Float64Array = new Float64Array(m * 2);
+    for (let it = 0; it < 60; it++) {
+      const A = new Float64Array(m * m);
+      const b = new Float64Array(m * 2);
+      pairs.forEach(([i, j], p) => {
+        let [a0, a1, a2, x0, x1, y0, y1] = [0, 0, 0, 0, 0, 0, 0];
+        for (let q = 0; q < count; q++) {
+          const w = W[p]![q]!;
+          if (!w) continue;
+          const [dx, dy, v] = [moves[p]![q * 3]!, moves[p]![q * 3 + 1]!, h[q]!];
+          a0 += w;
+          a1 += w * v;
+          a2 += w * v * v;
+          x0 += w * dx;
+          x1 += w * v * dx;
+          y0 += w * dy;
+          y1 += w * v * dy;
+        }
+        for (const [u, su] of [[i, -1], [j, 1]] as const) {
+          b[u * 2]! += su * x0;
+          b[u * 2 + 1]! += su * y0;
+          b[(plates + u) * 2]! += su * x1;
+          b[(plates + u) * 2 + 1]! += su * y1;
+          for (const [o, so] of [[i, -1], [j, 1]] as const) {
+            const k = su * so;
+            A[u * m + o]! += k * a0;
+            A[u * m + plates + o]! += k * a1;
+            A[(plates + u) * m + o]! += k * a1;
+            A[(plates + u) * m + plates + o]! += k * a2;
+          }
+        }
+      });
+      for (let k = 0; k < m; k++) A[k * m + k]! += 1e-3;
+      sol = solve2(A, b, m);
+      const num = new Float64Array(roofs);
+      const den = new Float64Array(roofs);
+      pairs.forEach(([i, j], p) => {
+        const lx = sol[(plates + j) * 2]! - sol[(plates + i) * 2]!;
+        const ly = sol[(plates + j) * 2 + 1]! - sol[(plates + i) * 2 + 1]!;
+        const sx = sol[j * 2]! - sol[i * 2]!;
+        const sy = sol[j * 2 + 1]! - sol[i * 2 + 1]!;
+        for (let q = 0; q < roofs; q++) {
+          const w = W[p]![q]!;
+          num[q]! += w * ((moves[p]![q * 3]! - sx) * lx + (moves[p]![q * 3 + 1]! - sy) * ly);
+          den[q]! += w * (lx * lx + ly * ly);
+        }
+      });
+      const known: number[] = [];
+      const floor = quantile([...den], 0.15);
+      for (let q = 0; q < roofs; q++) {
+        h[q] = num[q]! / (den[q]! + 1e-9);
+        if (den[q]! > floor) known.push(h[q]!);
+      }
+      const mid = quantile(known, 0.5);
+      const unit = Math.abs(mid) > 1e-3 ? mid : 1e-3;
+      for (let q = 0; q < roofs; q++) h[q] = clamp(h[q]! / unit, -1, 6);
+      const c = Math.max(0.8, 4 - 0.12 * it);
+      pairs.forEach(([i, j], p) => {
+        for (let q = 0; q < count; q++) {
+          const at = (k: number) => sol[j * 2 + k]! - sol[i * 2 + k]! + (sol[(plates + j) * 2 + k]! - sol[(plates + i) * 2 + k]!) * unit * h[q]!;
+          const r = Math.hypot(moves[p]![q * 3]! - at(0), moves[p]![q * 3 + 1]! - at(1));
+          W[p]![q] = (moves[p]![q * 3 + 2]! * (q < roofs ? 1 : 0.7)) / (1 + (r / c) ** 2);
+        }
+      });
+      for (let u = 0; u < plates; u++) for (let k = 0; k < 2; k++) sol[(plates + u) * 2 + k]! *= unit;
+    }
+    let cost = 0;
+    let total = 0;
+    pairs.forEach(([i, j], p) => {
+      for (let q = 0; q < count; q++) {
+        const w = moves[p]![q * 3 + 2]!;
+        const at = (k: number) => sol[j * 2 + k]! - sol[i * 2 + k]! + (sol[(plates + j) * 2 + k]! - sol[(plates + i) * 2 + k]!) * h[q]!;
+        cost += w * Math.log1p((Math.hypot(moves[p]![q * 3]! - at(0), moves[p]![q * 3 + 1]! - at(1)) / 0.8) ** 2);
+        total += w;
+      }
+    });
+    if (!total) return null;
+    if (!best || cost / total < best.cost) {
+      const pick = (from: number, k: number) => Float64Array.from({ length: plates }, (_, u) => sol[(from + u) * 2 + k]!);
+      best = { cost: cost / total, g: { sx: pick(0, 0), sy: pick(0, 1), lx: pick(plates, 0), ly: pick(plates, 1) } };
+    }
+  }
+  return best!.g;
+}
+
+/** Reads a patch in every plate where a given height puts it, as unit vectors. */
+function readAt(frames: Frame[], roof: Patch, g: Geometry, rel: number, w: number, h: number, cell: number, into: Float32Array) {
+  const n = roof.x.length;
+  for (let k = 0; k < frames.length; k++) {
+    const image = frames[k]!.fine;
+    const dx = (g.sx[k]! + g.lx[k]! * rel) / cell;
+    const dy = (g.sy[k]! + g.ly[k]! * rel) / cell;
+    const o = k * n;
+    let s = 0;
+    for (let i = 0; i < n; i++) {
+      const x = clamp(roof.x[i]! + dx, 0, w - 1.01);
+      const y = clamp(roof.y[i]! + dy, 0, h - 1.01);
+      const ix = x | 0;
+      const iy = y | 0;
+      const fx = x - ix;
+      const fy = y - iy;
+      const c = iy * w + ix;
+      s += into[o + i] = (image[c]! * (1 - fx) + image[c + 1]! * fx) * (1 - fy) + (image[c + w]! * (1 - fx) + image[c + w + 1]! * fx) * fy;
+    }
+    let q = 0;
+    for (let i = 0; i < n; i++) {
+      into[o + i]! -= s / n;
+      q += into[o + i]! ** 2;
+    }
+    const f = 1 / Math.sqrt(q + 1e-6);
+    for (let i = 0; i < n; i++) into[o + i]! *= f;
+  }
+}
+
+const dotRows = (F: Float32Array, a: number, b: number, n: number) => {
+  let s = 0;
+  for (let i = 0, p = a * n, q = b * n; i < n; i++) s += F[p + i]! * F[q + i]!;
+  return s;
+};
+
+/**
+ * Tries every height for one roof: at the right one all plates show the same roof. Each pair of plates adds the
+ * likelihood of its own correlation, so a plate in which the roof was rebuilt is only silent, not misleading.
+ */
+function sweep(frames: Frame[], roof: Roof, g: Geometry, w: number, h: number, cell: number, edgeWeight: number, rels: number[]) {
+  const K = frames.length;
+  const n = roof.x.length;
+  const F = new Float32Array(K * n);
+  const pairs: [number, number, number][] = [];
+  let widest = 0;
+  for (let a = 0; a < K; a++) for (let b = a + 1; b < K; b++) widest = Math.max(widest, Math.hypot(g.lx[a]! - g.lx[b]!, g.ly[a]! - g.ly[b]!));
+  let total = 0;
+  for (let a = 0; a < K; a++) for (let b = a + 1; b < K; b++) {
+    const d = Math.hypot(g.lx[a]! - g.lx[b]!, g.ly[a]! - g.ly[b]!);
+    const v = d / (d + 0.1 * widest + 1e-9);
+    pairs.push([a, b, v]);
+    total += v;
+  }
+  const score = new Float64Array(rels.length);
+  const rim = new Float64Array(rels.length);
+  rels.forEach((rel, i) => {
+    readAt(frames, roof, g, rel, w, h, cell, F);
+    for (const [a, b, v] of pairs) {
+      const c = clamp(dotRows(F, a, b, n), 0, 0.95);
+      score[i]! += (v * -Math.log(1 - c * c + 1e-3)) / total;
+    }
+    if (!edgeWeight) return;
+    let e = 0;
+    for (let k = 0; k < K; k++) {
+      const dx = (g.sx[k]! + g.lx[k]! * rel) / cell;
+      const dy = (g.sy[k]! + g.ly[k]! * rel) / cell;
+      for (let j = 0; j < roof.ox.length; j++) {
+        const x = clamp(Math.round(roof.ox[j]! + dx), 0, w - 1);
+        const y = clamp(Math.round(roof.oy[j]! + dy), 0, h - 1);
+        e += frames[k]!.edge[y * w + x]!;
+      }
+    }
+    rim[i] = e / (80 * K * Math.max(1, roof.ox.length));
+  });
+  if (edgeWeight) {
+    const usual = quantile([...rim], 0.5);
+    for (let i = 0; i < score.length; i++) score[i]! += edgeWeight * (rim[i]! - usual);
+  }
+  return score;
+}
+
+type Pick = { rel: number; sure: boolean; spread: number };
+
+function pick(score: Float64Array, rels: number[]): Pick {
+  const step = rels[1]! - rels[0]!;
+  let i = 0;
+  for (let k = 1; k < score.length; k++) if (score[k]! > score[i]!) i = k;
+  const peak = score[i]!;
+  let rival = -Infinity;
+  for (let k = 0; k < score.length; k++) if (Math.abs(k - i) * step > 0.29) rival = Math.max(rival, score[k]!);
+  const usual = quantile([...score], 0.5);
+  const inside = i > 0 && i < score.length - 1;
+  let rel = rels[i]!;
+  if (inside) {
+    const bend = score[i - 1]! - 2 * peak + score[i + 1]!;
+    if (bend < 0) rel += (0.5 * (score[i - 1]! - score[i + 1]!) * step) / bend;
+  }
+  // Heights nearly as good as the best one: half the width of that band.
+  const near = peak - 0.3 * (peak - usual);
+  let [a, b] = [i, i];
+  while (a > 0 && score[a - 1]! > near) a--;
+  while (b < score.length - 1 && score[b + 1]! > near) b++;
+  return { rel, sure: inside && peak - rival > 0.02 && peak - usual > 0.08, spread: ((b - a + 1) * step) / 2 };
+}
+
+/**
+ * Where all the plates together stand on the map: a shift and a lean common to all, which comparing plates with each
+ * other cannot see. On one plate a shift and a lean look alike when buildings are of similar height; here the outlines
+ * must fall on edges in every plate at once, each with its own lean and with heights already told apart.
+ */
+function settle(frames: Frame[], roofs: Roof[], picks: Pick[], g: Geometry, w: number, h: number, cell: number, wide: boolean) {
+  const pts: number[] = [];
+  roofs.forEach((roof, q) => {
+    if (picks[q]!.sure) for (let j = 0; j < roof.ox.length; j++) pts.push(roof.ox[j]!, roof.oy[j]!, picks[q]!.rel);
+  });
+  const all = pts.length / 3;
+  if (all < 200) return 0;
+  const K = frames.length;
+  const evaluate = (c: number[], limit: number) => {
+    const n = Math.min(limit, all);
+    let v = 0;
+    for (let k = 0; k < K; k++) {
+      const edge = frames[k]!.edge;
+      const [sx, sy, lx, ly] = [(g.sx[k]! + c[0]!) / cell, (g.sy[k]! + c[1]!) / cell, (g.lx[k]! + c[2]!) / cell, (g.ly[k]! + c[3]!) / cell];
+      for (let i = 0; i < n; i++) {
+        const p = Math.floor((i * all) / n) * 3;
+        const x = clamp((pts[p]! + sx + lx * pts[p + 2]! + 0.5) | 0, 0, w - 1);
+        const y = clamp((pts[p + 1]! + sy + ly * pts[p + 2]! + 0.5) | 0, 0, h - 1);
+        v += edge[y * w + x]!;
+      }
+    }
+    return v / (n * K * 80);
+  };
+  const range = (r: number, s: number) => Array.from({ length: Math.round((2 * r) / s) + 1 }, (_, i) => -r + i * s);
+  const [roofSteps, leanSteps] = wide ? [range(6, 1), range(6, 1.5)] : [range(2, 1), range(2, 1)];
+  let top: { c: number[]; v: number }[] = [];
+  // Searched by where a roof of middle height lands, and how far from it the ground lies.
+  for (const lx of leanSteps) for (const ly of leanSteps) for (const a of roofSteps) for (const b of roofSteps) {
+    const c = [a - lx, b - ly, lx, ly];
+    top.push({ c, v: evaluate(c, 500) });
+  }
+  top = top.sort((a, b) => b.v - a.v).slice(0, 10);
+  for (let round = 0; round < 4; round++) {
+    const d = 0.5 ** round;
+    const next: { c: number[]; v: number }[] = [];
+    for (const { c } of top) for (const lx of [-0.8 * d, 0, 0.8 * d]) for (const ly of [-0.8 * d, 0, 0.8 * d]) for (const a of [-0.6 * d, 0, 0.6 * d]) for (const b of [-0.6 * d, 0, 0.6 * d]) {
+      const q = [c[0]! + a - lx, c[1]! + b - ly, c[2]! + lx, c[3]! + ly];
+      next.push({ c: q, v: evaluate(q, 3500) });
+    }
+    top = next.sort((a, b) => b.v - a.v).slice(0, 4);
+  }
+  const c = top[0]!.c;
+  for (let k = 0; k < K; k++) {
+    g.sx[k]! += c[0]!;
+    g.sy[k]! += c[1]!;
+    g.lx[k]! += c[2]!;
+    g.ly[k]! += c[3]!;
+  }
+  return top[0]!.v;
+}
+
+/** Corrects each plate's shift and lean with what its roofs still miss, against the mean of the other plates. */
+function tighten(frames: Frame[], roofs: Roof[], picks: Pick[], g: Geometry, w: number, h: number, cell: number) {
+  const K = frames.length;
+  const R = 4;
+  const rows: [number, number, number, number][][] = Array.from({ length: K }, () => []);
+  roofs.forEach((roof, q) => {
+    if (!picks[q]!.sure) return;
+    const n = roof.x.length;
+    const F = new Float32Array(K * n);
+    const rel = picks[q]!.rel;
+    readAt(frames, roof, g, rel, w, h, cell, F);
+    const xs = new Int32Array(n);
+    const ys = new Int32Array(n);
+    for (let k = 0; k < K; k++) {
+      const mean = new Float32Array(n);
+      let weight = 0;
+      for (let o = 0; o < K; o++) {
+        if (o === k) continue;
+        const c = Math.max(0, dotRows(F, k, o, n));
+        weight += c;
+        for (let i = 0; i < n; i++) mean[i]! += c * F[o * n + i]!;
+      }
+      if (weight < 0.15) continue;
+      let s = 0;
+      for (let i = 0; i < n; i++) s += mean[i]!;
+      let len = 0;
+      for (let i = 0; i < n; i++) len += (mean[i]! -= s / n) ** 2;
+      for (let i = 0; i < n; i++) mean[i]! /= Math.sqrt(len + 1e-9);
+      const dx = Math.round((g.sx[k]! + g.lx[k]! * rel) / cell);
+      const dy = Math.round((g.sy[k]! + g.ly[k]! * rel) / cell);
+      for (let i = 0; i < n; i++) {
+        xs[i] = roof.x[i]! + dx;
+        ys[i] = roof.y[i]! + dy;
+      }
+      const map = new Float32Array((2 * R + 1) ** 2);
+      let at = 0;
+      for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) {
+        const o = (j + R) * (2 * R + 1) + i + R;
+        map[o] = correlate(mean, frames[k]!.fine, w, h, xs, ys, i, j);
+        if (map[o]! > map[at]!) at = o;
+      }
+      const side = 2 * R + 1;
+      const [i, j] = [at % side, Math.floor(at / side)];
+      if (i < 1 || j < 1 || i > side - 2 || j > side - 2) continue;
+      const v = map[at]!;
+      const fit = (l: number, r: number) => (0.5 * (l - r)) / (l - 2 * v + r - 1e-9);
+      const ex = (dx + i - R + fit(map[at - 1]!, map[at + 1]!)) * cell - (g.sx[k]! + g.lx[k]! * rel);
+      const ey = (dy + j - R + fit(map[at - side]!, map[at + side]!)) * cell - (g.sy[k]! + g.ly[k]! * rel);
+      rows[k]!.push([rel, ex, ey, Math.max(0, v - 0.35)]);
+    }
+  });
+  const fix = rows.map((list) => {
+    let c = [0, 0, 0, 0];
+    for (let it = 0; it < 15; it++) {
+      let [a0, a1, a2, x0, x1, y0, y1] = [1e-3, 0, 1e-3, 0, 0, 0, 0];
+      for (const [rel, ex, ey, v] of list) {
+        const r = it ? Math.hypot(ex - c[0]! - c[2]! * rel, ey - c[1]! - c[3]! * rel) : 0;
+        const u = v / (1 + (r / 0.5) ** 2);
+        a0 += u;
+        a1 += u * rel;
+        a2 += u * rel * rel;
+        x0 += u * ex;
+        x1 += u * rel * ex;
+        y0 += u * ey;
+        y1 += u * rel * ey;
+      }
+      const d = a0 * a2 - a1 * a1;
+      c = [(x0 * a2 - x1 * a1) / d, (y0 * a2 - y1 * a1) / d, (x1 * a0 - x0 * a1) / d, (y1 * a0 - y0 * a1) / d];
+    }
+    return list.length >= 12 ? c : [0, 0, 0, 0];
+  });
+  // What all plates share is the outlines' business, not this step's.
+  const share = [0, 1, 2, 3].map((q) => fix.reduce((s, c) => s + c[q]!, 0) / K);
+  fix.forEach((c, k) => {
+    g.sx[k]! += c[0]! - share[0]!;
+    g.sy[k]! += c[1]! - share[1]!;
+    g.lx[k]! += c[2]! - share[2]!;
+    g.ly[k]! += c[3]! - share[3]!;
+  });
+}
+
+// --- The common factor, from shadows ---
+
+type Ground = { gw: number; gh: number; label: Int32Array; known: Float32Array; unknown: Float32Array; free: Uint8Array };
+
+/** Instant of a day at a true solar hour. */
+export function atSolarHour(day: string, hour: number, lon: number) {
+  const noon = Date.parse(`${day}T12:00:00Z`);
+  return new Date(noon + (hour - 12 - lon / 15 - equationOfTime(new Date(noon)) / 60) * 3_600_000);
+}
+
+/**
+ * For chosen ground cells, the factor at which the scene's shadow reaches them, over the tangent of the sun's height:
+ * one walk towards the sun answers for all factors and all sun heights at once.
+ */
+export function reachOf(heights: Float32Array, w: number, h: number, cells: Int32Array, azimuth: number, reach: number) {
+  const out = new Float32Array(cells.length).fill(1e6);
+  const ux = Math.sin(azimuth);
+  const uy = -Math.cos(azimuth);
+  const dx = Int32Array.from({ length: reach + 1 }, (_, i) => Math.round(ux * i));
+  const dy = Int32Array.from({ length: reach + 1 }, (_, i) => Math.round(uy * i));
+  let top = 0;
+  for (let k = 0; k < heights.length; k++) if (heights[k]! > top) top = heights[k]!;
+  for (let c = 0; c < cells.length; c++) {
+    const x = cells[c]! % w;
+    const y = (cells[c]! / w) | 0;
+    let best = 1e6;
+    for (let i = 1; i <= reach && i < best * top; i++) {
+      const px = x + dx[i]!;
+      const py = y + dy[i]!;
+      if (px < 0 || py < 0 || px >= w || py >= h) break;
+      const v = heights[py * w + px]!;
+      if (v > 0 && i < best * v) best = i / v;
+    }
+    out[c] = best;
+  }
+  return out;
+}
+
+/** Ground hidden under roofs and walls that the lean lays over it. */
+function hidden(heights: Float32Array, w: number, h: number, lx: number, ly: number) {
+  const out = new Uint8Array(w * h);
+  const reach = Math.hypot(lx, ly);
+  let top = 0;
+  for (let k = 0; k < out.length; k++) if (heights[k]! > 0) {
+    out[k] = 1;
+    top = Math.max(top, heights[k]!);
+  }
+  for (let i = 1; i <= top * reach + 1; i++) {
+    const dx = Math.round((lx / reach) * i);
+    const dy = Math.round((ly / reach) * i);
+    for (let y = Math.max(0, dy); y < Math.min(h, h + dy); y++) for (let x = Math.max(0, dx); x < Math.min(w, w + dx); x++) {
+      if (heights[(y - dy) * w + x - dx]! * reach > i) out[y * w + x] = 1;
+    }
+  }
+  // One more cell around: facades are not sharp in the plate.
+  const wide = Uint8Array.from(out);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const k = y * w + x;
+    if (!out[k] && (out[k - 1] || out[k + 1] || out[k - w] || out[k + w])) wide[k] = 1;
+  }
+  return wide;
+}
+
+const LOG_FROM = Math.log(2.5);
+const LOG_STEP = 0.12;
+const BINS = 34;
+
+/** Best smooth step from dark to bright through binned means: level, jump, place, width. */
+export function fitStep(mean: Float64Array, error: Float64Array, use: boolean[]) {
+  const x = Array.from({ length: mean.length }, (_, i) => LOG_FROM + (i + 0.5) * LOG_STEP);
+  let flat = Infinity;
+  {
+    let [s, n] = [0, 0];
+    use.forEach((u, i) => u && ((s += mean[i]! / error[i]! ** 2), (n += 1 / error[i]! ** 2)));
+    const m = s / Math.max(1e-9, n);
+    flat = use.reduce((c, u, i) => c + (u ? 2 * (Math.sqrt(1 + ((mean[i]! - m) / error[i]!) ** 2) - 1) : 0), 0);
+  }
+  let best = { cost: Infinity, place: 0, width: 0, jump: 0 };
+  const costs: { place: number; cost: number }[] = [];
+  for (let place = Math.log(4); place <= Math.log(75); place += 0.02) {
+    let here = Infinity;
+    for (const width of [0.03, 0.06, 0.1, 0.15, 0.22, 0.32, 0.45]) {
+      let [a, b] = [0, 0];
+      let w = use.map((u, i) => (u ? 1 / error[i]! ** 2 : 0));
+      let cost = 0;
+      const t = x.map((v) => 1 / (1 + Math.exp(-(v - place) / width)));
+      for (let it = 0; it < 4; it++) {
+        let [s0, s1, s2, r0, r1] = [0, 0, 0, 0, 0];
+        w.forEach((q, i) => {
+          s0 += q;
+          s1 += q * t[i]!;
+          s2 += q * t[i]! * t[i]!;
+          r0 += q * mean[i]!;
+          r1 += q * t[i]! * mean[i]!;
+        });
+        const d = s0 * s2 - s1 * s1;
+        if (Math.abs(d) < 1e-9) break;
+        b = (r1 * s0 - r0 * s1) / d;
+        a = (r0 - b * s1) / s0;
+        cost = 0;
+        w = use.map((u, i) => {
+          if (!u) return 0;
+          const z = (mean[i]! - a - b * t[i]!) / error[i]!;
+          cost += 2 * (Math.sqrt(1 + z * z) - 1);
+          return 1 / error[i]! ** 2 / Math.sqrt(1 + z * z);
+        });
+      }
+      if (b <= 0) continue;
+      here = Math.min(here, cost);
+      if (cost < best.cost) best = { cost, place, width, jump: b };
+    }
+    costs.push({ place, cost: here });
+  }
+  if (!Number.isFinite(best.cost)) return null;
+  // Places that fit almost as well give the error.
+  const near = costs.filter((c) => c.cost < best.cost + 2);
+  const error1 = Math.max(0.01, (near[near.length - 1]!.place - near[0]!.place) / 2);
+  return { place: best.place, width: best.width, jump: best.jump, gain: flat - best.cost, error: error1 };
+}
+
+type Tally = { hour: number; azimuth: number; altitude: number; n: Float64Array; sum: Float64Array; sq: Float64Array };
+const FAR = 24;
+
+/**
+ * Ground brightness of one plate, sorted by the factor at which the shadows reach it and by how near the shadow of a
+ * building of unknown height might be. One table for each possible hour of the pass.
+ */
+function shadowTallies(light: Float32Array, ground: Ground, lx: number, ly: number, day: string, lat: number, lon: number): Tally[] {
+  const { gw, gh, known, unknown, free } = ground;
+  const both = Float32Array.from(known, (v, k) => Math.max(v, unknown[k]!));
+  const cover = hidden(both, gw, gh, lx, ly);
+  const w = new Float32Array(gw * gh);
+  const lit = new Float32Array(gw * gh);
+  const list: number[] = [];
+  for (let k = 0; k < w.length; k++) if (free[k] && !cover[k]) {
+    w[k] = 1;
+    lit[k] = light[k]!;
+    list.push(k);
+  }
+  const cells = Int32Array.from(list);
+  const mw = blur(w, gw, gh, 30);
+  const ml = blur(lit, gw, gh, 30);
+  const clear = Float32Array.from(cells, (k) => clamp(light[k]! - ml[k]! / Math.max(1e-3, mw[k]!), -1.3, 1.3));
+  const out: Tally[] = [];
+  for (let hour = 10; hour <= 12.26; hour += 0.25) {
+    const sun = sunPosition(atSolarHour(day, hour, lon), lat, lon);
+    if (sun.altitude < 0.14) continue;
+    const tan = Math.tan(sun.altitude);
+    const mine = reachOf(known, gw, gh, cells, sun.azimuth, 110);
+    const other = reachOf(unknown, gw, gh, cells, sun.azimuth, 110);
+    const n = new Float64Array(BINS * FAR);
+    const sum = new Float64Array(BINS * FAR);
+    const sq = new Float64Array(BINS * FAR);
+    for (let c = 0; c < cells.length; c++) {
+      if (mine[c]! > 1e5) continue;
+      const b = Math.floor((Math.log(mine[c]! * tan) - LOG_FROM) / LOG_STEP);
+      if (b < 0 || b >= BINS) continue;
+      const f = clamp(Math.floor((Math.log(other[c]! * tan) - LOG_FROM) / (LOG_STEP * 1.5)), 0, FAR - 1) * BINS + b;
+      n[f]!++;
+      sum[f]! += clear[c]!;
+      sq[f]! += clear[c]! ** 2;
+    }
+    out.push({ hour, azimuth: sun.azimuth, altitude: sun.altitude, n, sum, sq });
+  }
+  return out;
+}
+
+/** Where the ground turns from dark to bright, leaving out what an unmeasured building could shade. */
+function shadowStep(tallies: Tally[], guess: number | null): (ShadowStep & { gain: number }) | null {
+  let best: (ShadowStep & { gain: number }) | null = null;
+  const from = Math.ceil((Math.log(1.4 * (guess ?? 18)) - LOG_FROM) / (LOG_STEP * 1.5));
+  for (const t of tallies) {
+    const n = new Float64Array(BINS);
+    const sum = new Float64Array(BINS);
+    const sq = new Float64Array(BINS);
+    for (let f = clamp(from, 0, FAR - 1); f < FAR; f++) for (let b = 0; b < BINS; b++) {
+      n[b]! += t.n[f * BINS + b]!;
+      sum[b]! += t.sum[f * BINS + b]!;
+      sq[b]! += t.sq[f * BINS + b]!;
+    }
+    const mean = sum.map((s, i) => s / Math.max(1, n[i]!));
+    const error = mean.map((m, i) => Math.sqrt(Math.max(1e-3, sq[i]! / Math.max(1, n[i]!) - m * m) / Math.max(1, n[i]! / 12)) + 0.02);
+    const fit = fitStep(mean, error, [...n].map((v) => v > 40));
+    if (fit && (!best || fit.gain > best.gain)) best = { scale: Math.exp(fit.place), error: fit.error, jump: fit.jump, width: fit.width, hour: t.hour, azimuth: t.azimuth, altitude: t.altitude, gain: fit.gain };
+  }
+  return best;
+}
+
+/** The value most plates agree on, in logarithm: every plate votes with its weight for its neighbours within reach. */
+export function consensus(values: { v: number; w: number }[], reach = 0.12) {
+  let best = { at: 0, weight: 0, members: [] as number[] };
+  for (const one of values) {
+    const members = values.flatMap((o, i) => (Math.abs(Math.log(o.v / one.v)) <= reach ? [i] : []));
+    const weight = members.reduce((s, i) => s + values[i]!.w, 0);
+    if (weight > best.weight) best = { at: Math.exp(members.reduce((s, i) => s + values[i]!.w * Math.log(values[i]!.v), 0) / weight), weight, members };
+  }
+  return best;
+}
+
+const failure = (input: StereoInput, reason: string): StereoResult => ({ heights: [], plates: input.plates.map((p) => ({ key: p.key, date: p.date, leanX: 0, leanZ: 0, shiftX: 0, shiftZ: 0, ratio: null, state: "senza bordo", twin: null, step: null })), scale: null, shadowScale: null, floorScale: null, floorCount: 0, clear: 0, sound: false, agree: 0, scatter: 0, opening: 0, reason });
+
+export type ShadowScale = { at: number; members: number[]; scatter: number; readable: number; steps: ReturnType<typeof shadowStep>[] };
+
+const readable = (s: ReturnType<typeof shadowStep>) => !!s && s.width <= 0.16 && s.jump >= 0.3 && s.gain > 25;
+
+/** The common factor of the heights, from where the ground of every plate turns from dark to bright. */
+export function shadowScale(input: StereoInput, heightOf: (index: number) => number | null, g: Geometry, twins: number[], onStep: (text: string, share: number) => void = () => undefined): ShadowScale {
+  const { plates, w, h, cell, lat, lon } = input;
+  // The scene on cells of one metre, with the roofs told apart and those that were not.
+  const gw = Math.floor(w * cell);
+  const gh = Math.floor(h * cell);
+  const label = new Int32Array(gw * gh);
+  const ground: Ground = { gw, gh, label, known: new Float32Array(gw * gh), unknown: new Float32Array(gw * gh), free: new Uint8Array(gw * gh) };
+  const one = new Uint8Array(gw * gh);
+  input.footprints.forEach((fp, index) => {
+    const rings = fp.rings.map((ring) => ring.map((v) => v * cell));
+    fillRing(one, { w: gw, h: gh }, rings);
+    const xs = rings[0]!.filter((_, i) => i % 2 === 0);
+    const ys = rings[0]!.filter((_, i) => i % 2 === 1);
+    const height = heightOf(index);
+    for (let y = Math.max(0, Math.floor(Math.min(...ys))); y <= Math.min(gh - 1, Math.ceil(Math.max(...ys))); y++) {
+      for (let x = Math.max(0, Math.floor(Math.min(...xs))); x <= Math.min(gw - 1, Math.ceil(Math.max(...xs))); x++) {
+        const k = y * gw + x;
+        if (!one[k]) continue;
+        one[k] = 0;
+        label[k] = index + 1;
+        ground.known[k] = height ?? 0;
+        ground.unknown[k] = height == null ? 1 : 0;
+      }
+    }
+  });
+  const rim = 24;
+  for (let y = rim; y < gh - rim; y++) for (let x = rim; x < gw - rim; x++) {
+    const k = y * gw + x;
+    const c = Math.min(h - 1, Math.floor(y / cell)) * w + Math.min(w - 1, Math.floor(x / cell));
+    ground.free[k] = label[k] || input.avoid?.[c] ? 0 : 1;
+  }
+  const lights = plates.map(({ lum }, i) => {
+    const log = new Float32Array(lum.length);
+    for (let k = 0; k < log.length; k++) log[k] = Math.log(Math.max(0, lum[k]!) + 4);
+    const soft = blur(log, w, h, 0.8 / cell);
+    const out = new Float32Array(gw * gh);
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+      const px = clamp(Math.round((x + 0.5 + g.sx[i]!) / cell - 0.5), 0, w - 1);
+      const py = clamp(Math.round((y + 0.5 + g.sy[i]!) / cell - 0.5), 0, h - 1);
+      out[y * gw + x] = soft[py * w + px]!;
+    }
+    return out;
+  });
+  let guess: number | null = null;
+  let steps: (ReturnType<typeof shadowStep>)[] = [];
+  let kept = { at: 0, weight: 0, members: [] as number[] };
+  const tallies = plates.map((plate, i) => {
+    onStep(`Leggo le ombre (${i + 1} di ${plates.length})`, 0.78 + (0.21 * i) / plates.length);
+    return plate.date ? shadowTallies(lights[i]!, ground, g.lx[i]!, g.ly[i]!, plate.date, lat, lon) : [];
+  });
+  for (let round = 0; round < 3; round++) {
+    steps = tallies.map((t) => shadowStep(t, guess));
+    const index = steps.flatMap((s, i) => (readable(s) ? [i] : []));
+    const vote = consensus(index.map((i) => ({ v: steps[i]!.scale, w: Math.sqrt(steps[i]!.gain) * (twins[i]! >= 0 || twins.includes(i) ? 0.5 : 1) })));
+    kept = { ...vote, members: vote.members.map((m) => index[m]!) };
+    if (kept.members.length) guess = kept.at;
+  }
+  const scatter = kept.members.length ? Math.max(...kept.members.map((i) => Math.abs(Math.log(steps[i]!.scale / kept.at)))) : 0;
+  return { at: kept.at, members: kept.members, scatter, readable: steps.filter(readable).length, steps };
+}
+
+export function stereoHeights(input: StereoInput, onStep: (text: string, share: number) => void = () => undefined): StereoResult {
+  const { plates, w, h, cell } = input;
+  if (plates.length < 4) return failure(input, `Servono almeno quattro riprese diverse: qui ce ne sono ${plates.length}.`);
+  onStep("Preparo le riprese", 0);
+  const all: Frame[] = plates.map(({ lum }, i) => {
+    onStep(`Preparo le riprese (${i + 1} di ${plates.length})`, (i / plates.length) * 0.15);
+    const cw = Math.ceil(w / COARSE);
+    const ch = Math.ceil(h / COARSE);
+    const small = new Float32Array(cw * ch);
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+      let [s, n] = [0, 0];
+      for (let j = y * COARSE; j < Math.min(h, (y + 1) * COARSE); j++) for (let q = x * COARSE; q < Math.min(w, (x + 1) * COARSE); q++) {
+        s += lum[j * w + q]!;
+        n++;
+      }
+      small[y * cw + x] = s / n;
+    }
+    return { fine: texture(lum, w, h, 0.4 / cell, 3.6 / cell, 10 / cell), coarse: texture(small, cw, ch, 0.8 / cell / COARSE, 8 / cell / COARSE, 25 / cell / COARSE), edge: edges(lum, w, h, cell) };
+  });
+
+  const twins = all.map((f, i) => all.findIndex((o, j) => j < i && likeness(o.fine, f.fine, w, h, Math.round(20 / cell)) > SAME_PHOTO));
+  const own = plates.flatMap((_, i) => (twins[i]! < 0 ? [i] : []));
+  if (own.length < 4) return failure(input, `Servono almeno quattro fotografie diverse: qui ce ne sono ${own.length}.`);
+  const frames = own.map((i) => all[i]!);
+
+  // Roofs large enough to be recognised, and tiles of open ground.
+  const edgeCells = MARGIN / cell;
+  const built = new Uint8Array(w * h);
+  const roofs: Roof[] = [];
+  const scratch = new Uint8Array(w * h);
+  input.footprints.forEach((fp, index) => {
+    fillRing(built, { w, h }, fp.rings);
+    const ring = fp.rings[0]!;
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < ring.length; i += 2) {
+      x0 = Math.min(x0, ring[i]!);
+      x1 = Math.max(x1, ring[i]!);
+      y0 = Math.min(y0, ring[i + 1]!);
+      y1 = Math.max(y1, ring[i + 1]!);
+    }
+    if (x0 < edgeCells || y0 < edgeCells || x1 > w - edgeCells || y1 > h - edgeCells || Math.max(x1 - x0, y1 - y0) * cell > 170) return;
+    fillRing(scratch, { w, h }, fp.rings);
+    const cells: number[] = [];
+    for (let y = Math.floor(y0); y <= Math.ceil(y1); y++) for (let x = Math.floor(x0); x <= Math.ceil(x1); x++) if (scratch[y * w + x]) {
+      cells.push(y * w + x);
+      scratch[y * w + x] = 0;
+    }
+    const area = cells.length * cell * cell;
+    if (area < 90) return;
+    const rim = boundarySamples(fp, 1.6 / cell);
+    roofs.push({ ...patchOf(cells, w, 500), id: fp.id, area, index, ox: Float32Array.from(rim, (p) => p.x), oy: Float32Array.from(rim, (p) => p.y) });
+  });
+  if (roofs.length < 25) return failure(input, `Troppo pochi tetti riconoscibili: ${roofs.length}, ne servono 25.`);
+  const near = blur(Float32Array.from(built), w, h, 2.2 / cell);
+  const tiles: Patch[] = [];
+  const side = Math.round(30 / cell);
+  for (let y = Math.ceil(edgeCells); y + side < h - edgeCells; y += Math.round(20 / cell)) for (let x = Math.ceil(edgeCells); x + side < w - edgeCells; x += Math.round(20 / cell)) {
+    const cells: number[] = [];
+    for (let j = y; j < y + side; j++) for (let i = x; i < x + side; i++) if (near[j * w + i]! < 0.01 && !input.avoid?.[j * w + i]) cells.push(j * w + i);
+    if (cells.length > side * side * 0.4) tiles.push(patchOf(cells, w, 500));
+  }
+  const thin = <T,>(list: T[], limit: number) => (list.length <= limit ? list : Array.from({ length: limit }, (_, i) => list[Math.floor((i * list.length) / limit)]!));
+  const some = thin(roofs, 150);
+  const patches: Patch[] = [...some, ...thin(tiles, 110)];
+
+  const pairs: [number, number][] = [];
+  for (let i = 0; i < own.length; i++) for (let j = i + 1; j < own.length; j++) if (own.length <= 7 || [1, 2, 3, 5].includes(j - i)) pairs.push([i, j]);
+  const moves = pairs.map(([i, j], p) => {
+    onStep(`Confronto le riprese a coppie (${p + 1} di ${pairs.length})`, 0.15 + (p / pairs.length) * 0.35);
+    const row = new Float64Array(patches.length * 3);
+    patches.forEach((patch, q) => row.set(match(frames[i]!, frames[j]!, patch, w, h, cell), q * 3));
+    return row;
+  });
+  const g = untangle(moves, pairs, own.length, some.length, patches.length);
+  if (!g) return failure(input, "Le riprese non hanno abbastanza in comune per confrontarle.");
+
+  const read = (edgeWeight: number, rels: number[], text: string, from: number, to: number) => roofs.map((roof, q) => {
+    if (q % 20 === 0) onStep(text, from + ((to - from) * q) / roofs.length);
+    return pick(sweep(frames, roof, g, w, h, cell, edgeWeight, rels), rels);
+  });
+  let picks = read(0, REL_ROUGH, "Cerco l'altezza di ogni tetto", 0.5, 0.57);
+  onStep("Appoggio i contorni sulle riprese", 0.57);
+  settle(frames, roofs, picks, g, w, h, cell, true);
+  picks = read(0.15, REL_ROUGH, "Affino le altezze", 0.62, 0.69);
+  tighten(frames, roofs, picks, g, w, h, cell);
+  picks = read(0.15, REL, "Affino le altezze", 0.7, 0.77);
+
+  // Everything so far in units of the median building.
+  const unit = quantile(picks.filter((p) => p.sure).map((p) => p.rel), 0.5) || 1;
+  for (const p of picks) {
+    p.rel /= unit;
+    p.spread /= unit;
+  }
+  for (let k = 0; k < own.length; k++) {
+    g.lx[k]! *= unit;
+    g.ly[k]! *= unit;
+  }
+
+  const byIndex = new Map(roofs.map((roof, q) => [roof.index, q]));
+  // Back to all plates: a photograph published twice has one geometry and two dates to try.
+  const at = plates.map((_, i) => own.indexOf(twins[i]! < 0 ? i : twins[i]!));
+  const full: Geometry = { sx: Float64Array.from(at, (k) => g.sx[k]!), sy: Float64Array.from(at, (k) => g.sy[k]!), lx: Float64Array.from(at, (k) => g.lx[k]!), ly: Float64Array.from(at, (k) => g.ly[k]!) };
+  const shade = shadowScale(input, (index) => {
+    const q = byIndex.get(index);
+    return q != null && picks[q]!.sure ? picks[q]!.rel : null;
+  }, full, twins, onStep);
+  const members = new Set(shade.members);
+  const photos = new Set(shade.members.map((i) => at[i]!)).size;
+  const agreed = photos >= 3 && photos >= shade.readable / 2;
+  const fromShadows = agreed ? shade.at / SHADOW_SHORTFALL : null;
+  const told = roofs.flatMap((roof, q) => {
+    const storeys = input.footprints[roof.index]!.storeys ?? 0;
+    return storeys >= 2 && picks[q]!.sure && picks[q]!.rel > 0.2 ? [storeysHeight(storeys) / picks[q]!.rel] : [];
+  });
+  const fromFloors = told.length >= FLOORS_NEEDED ? quantile(told, 0.5) : null;
+  const scale = fromShadows != null && fromFloors != null ? Math.sqrt(fromShadows * fromFloors) : (fromShadows ?? fromFloors);
+  const clear = picks.filter((p) => p.sure).length / picks.length;
+  let opening = 0;
+  for (let a = 0; a < own.length; a++) for (let b = a + 1; b < own.length; b++) opening = Math.max(opening, Math.hypot(g.lx[a]! - g.lx[b]!, g.ly[a]! - g.ly[b]!));
+  const metre = scale ?? 1;
+  onStep("Fatto", 1);
+  const percent = (v: number) => `${(v * 100).toFixed(0)}%`;
+  return {
+    heights: roofs.map((roof, q) => {
+      const { rel, spread } = withStoreys(picks[q]!.rel, picks[q]!.spread, input.footprints[roof.index]!.storeys, fromFloors);
+      return { id: roof.id, h: rel * metre, spread: spread * metre, sure: picks[q]!.sure };
+    }),
+    plates: plates.map((plate, i) => {
+      const s = shade.steps[i] ?? null;
+      const ratio = s && shade.at ? s.scale / shade.at : null;
+      const state: StereoPlateRead["state"] = !plate.date ? "senza data" : !readable(s) ? "senza bordo" : members.has(i) ? "usata" : ratio! < 1 ? "lunga" : ratio! < WRONG_DATE ? "discorde" : "data";
+      const twin = twins[i]! >= 0 ? twins[i]! : twins.indexOf(i);
+      return { key: plate.key, date: plate.date, leanX: full.lx[i]! / metre, leanZ: full.ly[i]! / metre, shiftX: full.sx[i]!, shiftZ: full.sy[i]!, ratio, state, twin: twin >= 0 ? plates[twin]!.key : null, step: s && { scale: s.scale, error: s.error, jump: s.jump, width: s.width, hour: s.hour, azimuth: s.azimuth, altitude: s.altitude } };
+    }),
+    scale,
+    shadowScale: fromShadows,
+    floorScale: fromFloors,
+    floorCount: told.length,
+    clear,
+    // Storeys alone never do: how tall a storey is changes from town to town.
+    sound: fromShadows != null && clear >= CLEAR_NEEDED,
+    agree: photos,
+    scatter: shade.scatter,
+    opening: opening / metre,
+    reason:
+      clear < CLEAR_NEEDED
+        ? `Solo il ${percent(clear)} dei tetti ha un'altezza netta, sotto il ${percent(CLEAR_NEEDED)}: qui gli edifici sono troppo a gradoni, o le riprese guardano tutte dallo stesso lato.`
+        : fromShadows == null
+          ? `${shade.readable < 3 ? `Solo ${shade.readable} riprese hanno ombre che finiscono per terra` : "Le ombre delle riprese non sono d'accordo fra loro"}: le proporzioni fra gli edifici sono buone, la misura in metri no.`
+          : null,
+  };
+}

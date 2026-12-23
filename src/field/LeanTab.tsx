@@ -107,7 +107,7 @@ export function LeanTab(props: LabProps) {
         {aerial ? "È un'ortofoto aerea: l'inclinazione di solito è trascurabile." : "Se è una ripresa satellitare, l'inclinazione conta: a Parigi il rilievo laser l'ha misurata in 10°, a Londra in 16°."}
       </p>
       <p className="small">
-        {saved ? `In uso: ${describeLean(saved).tilt.toFixed(1)}° verso ${describeLean(saved).toward.toFixed(0)}°, ${saved.source === "LiDAR" ? `misurata sul rilievo (${saved.detail})` : "regolata a mano"}.` : "Nessuna inclinazione salvata: i tetti leggono la foto in verticale."}
+        {saved ? `In uso: ${describeLean(saved).tilt.toFixed(1)}° verso ${describeLean(saved).toward.toFixed(0)}°, ${saved.source === "LiDAR" ? `misurata sul rilievo (${saved.detail})` : saved.source === "parallasse" ? `trovata confrontando le riprese (${saved.detail})` : "regolata a mano"}.` : "Nessuna inclinazione salvata: i tetti leggono la foto in verticale."}
       </p>
       <canvas ref={canvas} width={420} height={420} style={{ width: "100%", maxWidth: 420, imageRendering: "pixelated", border: "1px solid var(--line)" }} />
       <p className="small muted">La ripresa per {SPAN} m attorno a te. In azzurro i bordi dei tetti, alla quota della gronda, dove questa inclinazione li mette: sono giusti quando combaciano coi tetti della foto.</p>
@@ -142,7 +142,7 @@ export function LeanTab(props: LabProps) {
       </div>
       {offers !== null && !offer && <p className="small muted">Nessun rilievo con edifici e chiome copre questo riquadro: qui l'inclinazione si regola a mano.</p>}
       <p className="small muted">
-        Le facciate restano disegnate: prenderne il colore dalla foto è stato provato, ma una facciata di sei piani occupa pochi pixel e, con gli errori residui di due o tre metri, la lettura finiva spesso sul tetto o sulla strada. Senza rilievo non esiste ancora una stima automatica affidabile: provata sui bordi dei tetti di Parigi e Londra, sbagliava di circa 3 m a 20 m d'altezza, perché uno spostamento della mappa e un'inclinazione si somigliano quando gli edifici sono alti uguali.
+        Le facciate restano disegnate: prenderne il colore dalla foto è stato provato, ma una facciata di sei piani occupa pochi pixel e, con gli errori residui di due o tre metri, la lettura finiva spesso sul tetto o sulla strada. Una stima automatica su questa sola ripresa non regge: provata sui bordi dei tetti di Parigi e Londra, sbagliava di circa 3 m a 20 m d'altezza, perché uno spostamento della mappa e un'inclinazione si somigliano quando gli edifici sono alti uguali. Confrontando più riprese invece si trova: lo fa la scheda «Ombre e parallasse».
       </p>
     </>
   );

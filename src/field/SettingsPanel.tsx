@@ -356,6 +356,10 @@ export function SettingsPanel({ engine, settings, onChange, onClose, onShotDay, 
                     Pelle
                     <input type="color" value={settings.altEgoSkin} onChange={(e) => set("altEgoSkin", e.target.value)} />
                   </label>
+                  <label className="field">
+                    Capelli
+                    <input type="color" value={settings.altEgoHair} onChange={(e) => set("altEgoHair", e.target.value)} />
+                  </label>
                 </div>
                 <Check label="Guardati da fuori" note="Tasto X. Le misure partono comunque dai tuoi occhi" value={settings.thirdPerson} onChange={(v) => set("thirdPerson", v)} />
                 <div className="section-title">Movimento</div>
