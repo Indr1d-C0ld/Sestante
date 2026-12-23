@@ -106,7 +106,7 @@ Il campo ha due motori. La scelta predefinita è **Automatico**: il motore WebGP
 - Il primo fotogramma poteva avere una durata negativa: all'ingresso compariva un lampo e l'orologio tornava indietro.
 - Erba e foglie viste da dietro erano illuminate da sotto.
 - Una spiaggia disabitata riceveva lastre e asfalto, perché il suo grigio sembrava pavimentato.
-- Dalla versione 2.5.0 il motore WebGPU era il predefinito, ma non aveva antialiasing, stelle, luna e luce dei lampioni a terra, e ignorava curva tonale, saturazione, vignettatura e grana. La documentazione non lo diceva. Ora ci sono.
+- Dalla versione 2.5.0 il motore WebGPU era il predefinito, ma non aveva antialiasing, stelle, luna e luce dei lampioni a terra, e ignorava curva tonale, saturazione, vignettatura e grana. La documentazione non lo diceva. Dalla 2.6.0 ci sono.
 
 **Differenze che restano dal motore WebGL2.** Quel motore conserva le facciate piatte e non ha corsie, tegole, raggi e rese. Nel motore WebGPU le gocce di pioggia cadono tutte alla stessa velocità, mentre nell'altro ognuna ha la sua: in TSL ogni fattore per goccia le spingeva fuori dalla scatola, e la causa non è stata trovata.
 
