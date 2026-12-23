@@ -219,6 +219,8 @@ export type LidarReport = {
   tallest: { name: string; measured: number; mapped: number; source: string }[];
   /** Trees: heights taken from the survey, and trees read from the plate where the survey sees nothing above 3 m. */
   trees?: { measured: number; removed: number };
+  /** Where the map as a whole lies beside the survey: how much further the survey was read, metres east and south. */
+  map?: { x: number; z: number; walls: [number, number] };
   /** Outlines split into the parts the survey sees at different heights, and how many parts they gave. */
   parts?: { outlines: number; parts: number };
 };

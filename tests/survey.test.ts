@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { LidarOffer } from "../src/core/api.ts";
-import { roofGridAt } from "../src/core/roofs.ts";
+import { surveyedParts } from "../src/core/lidarParts.ts";
+import { distanceToRings, insideRings, roofGridAt } from "../src/core/roofs.ts";
 import { applyLidar, benchmark } from "../src/field/lidarTools.ts";
 import type { Building } from "../src/field/load.ts";
-import { cellCentre, cellsInside, cellUnder, laySurvey, ownCells, riseOf, roofPatch } from "../src/vision/survey.ts";
+import { cellCentre, cellsInside, cellUnder, laySurvey, mapOffset, ownCells, riseOf, roofPatch } from "../src/vision/survey.ts";
 import type { Engine } from "../src/world/engine.ts";
 
 const HALF = 60;
@@ -188,4 +189,78 @@ test("le celle di una sagoma stretta sono la sua metà interna", () => {
   assert.equal(ownCells(s, wide, cellsInside(s, wide)).length, 64);
   const narrow = [box(0, 0, 2, 10)];
   assert.ok(ownCells(s, narrow, cellsInside(s, narrow)).length > 0);
+});
+
+test("un corpo basso sotto un tetto regolare non si alza alla gronda, e i contorni restano quelli della mappa", async () => {
+  // A front 12 m tall with a 4 m shop behind it: a third of the outline, too little to upset the whole roof's figures.
+  const shop = (x: number, z: number) => (x < 0 || x > 30 || z < 0 || z > 12 ? 0 : x < 20 ? 12 : 4);
+  const { of, all, report } = await measured(shop, [{ id: "isolato", ring: box(0, 0, 30, 12) }]);
+  assert.ok(of("isolato").hidden);
+  const parts = all.filter((b) => b.id.startsWith("isolato:")).sort((a, b) => b.height - a.height);
+  assert.deepEqual(parts.map((b) => b.height), [12, 4]);
+  assert.deepEqual(report.parts, { outlines: 1, parts: 2 });
+  // Every corner of the outline is a corner of a part, exactly.
+  const corners = parts.flatMap((b) => b.rings[0]!.flatMap((_, i, r) => (i % 2 ? [] : [`${r[i]},${r[i + 1]}`])));
+  for (const corner of ["0,0", "30,0", "30,12", "0,12"]) assert.ok(corners.includes(corner), corner);
+});
+
+test("una corte che la mappa non segna resta aperta", async () => {
+  const block = (x: number, z: number) => (Math.abs(x) > 15 || Math.abs(z) > 15 || (Math.abs(x) < 4 && Math.abs(z) < 4) ? 0 : 14);
+  const { all } = await measured(block, [{ id: "corte", ring: box(-15, -15, 15, 15) }]);
+  const [ring] = all.filter((b) => b.id.startsWith("corte:"));
+  assert.equal(ring!.rings.length, 2);
+  assert.equal(ring!.height, 14);
+});
+
+test("lungo un lato obliquo le parti seguono la mappa, non i gradini del rilievo", () => {
+  const turn = (x: number, z: number) => [x * Math.cos(0.4) - z * Math.sin(0.4) + 30, x * Math.sin(0.4) + z * Math.cos(0.4) + 10];
+  const outline = [[...turn(0, 0), ...turn(30, 0), ...turn(30, 14), ...turn(0, 14)]];
+  const [cols, rows] = [70, 50];
+  const heights = new Float32Array(cols * rows);
+  const inside = new Uint8Array(cols * rows);
+  for (let k = 0; k < cols * rows; k++) {
+    const [x, z] = [(k % cols) + 0.5, Math.floor(k / cols) + 0.5];
+    inside[k] = insideRings(x, z, outline) ? 1 : 0;
+    heights[k] = (x - 30) * Math.cos(0.4) + (z - 10) * Math.sin(0.4) < 18 ? 15 : 5;
+  }
+  const { parts } = surveyedParts({ heights, inside, outline, cols, rows, x0: 0, z0: 0, cell: 1 });
+  assert.equal(parts.length, 2);
+  for (let i = 0; i < 4; i++) {
+    const [x, z] = [outline[0]![i * 2]!, outline[0]![i * 2 + 1]!];
+    assert.ok(parts.some((p) => p.rings[0]!.some((v, k) => k % 2 === 0 && v === x && p.rings[0]![k + 1] === z)), `angolo ${i}`);
+  }
+  // Along a long side, no part strays from the map's line.
+  for (let s = 1; s < 30; s++) {
+    const [x, z] = turn(s, 0) as [number, number];
+    assert.ok(Math.min(...parts.map((p) => distanceToRings(x, z, p.rings))) < 0.05, `a ${s} m`);
+  }
+});
+
+test("con celle di mezzo metro un pezzo sotto i 12 metri quadri non lascia un buco", () => {
+  const [cols, rows] = [60, 60];
+  const heights = new Float32Array(cols * rows).fill(10);
+  // 6 m2 of dormer, four metres above the roof: 24 cells, over the old limit of 12.
+  for (let j = 20; j < 24; j++) for (let i = 20; i < 26; i++) heights[j * cols + i] = 14;
+  const { parts } = surveyedParts({ heights, inside: new Uint8Array(cols * rows).fill(1), cols, rows, x0: 0, z0: 0, cell: 0.5 });
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0]!.rings.length, 1);
+});
+
+test("una mappa tutta fuori posto si riconosce dai muri, una a posto si lascia dov'è", () => {
+  const side = 240;
+  const town = Array.from({ length: 64 }, (_, n) => ({ x: -100 + (n % 8) * 26, z: -100 + Math.floor(n / 8) * 26 }));
+  const dsm = new Float32Array(side * side);
+  for (let k = 0; k < dsm.length; k++) {
+    const [x, z] = [(k % side) + 0.5 - side / 2, Math.floor(k / side) + 0.5 - side / 2];
+    if (town.some((b) => x > b.x && x < b.x + 14 && z > b.z && z < b.z + 12)) dsm[k] = 9;
+  }
+  const survey = laySurvey(dsm, new Float32Array(side * side), side, side, side / 2, side / 2);
+  const mapped = (dx: number, dz: number) => town.map((b) => ({ rings: [box(b.x + dx, b.z + dz, b.x + dx + 14, b.z + dz + 12)], area: 168, hidden: false, isPart: false }));
+  const found = mapOffset(survey, mapped(1.6, -1.2))!;
+  assert.ok(Math.hypot(found.x + 1.6, found.z - 1.2) < 0.6, JSON.stringify(found));
+  assert.ok(found.walls[1] > found.walls[0] + 0.2);
+  assert.equal(mapOffset(survey, mapped(0, 0)), null);
+  // Each outline wrong its own way: nothing to move as a whole.
+  assert.equal(mapOffset(survey, mapped(0, 0).map((b, n) => ({ ...b, rings: [b.rings[0]!.map((v, i) => v + (i % 2 ? (n % 3) - 1 : ((n >> 1) % 3) - 1))] }))), null);
+  assert.equal(mapOffset(survey, mapped(1.6, -1.2).slice(0, 6)), null);
 });

@@ -366,7 +366,8 @@ test("un sedime con due ali di altezza diversa e un cortile diventa due parti, l
     }
   }
   heights[5 * cols + 30] = 14; // a chimney on the low wing
-  const parts = surveyedParts({ heights, inside, cols, rows, x0: 0, z0: 0, cell: 1 });
+  const { parts, open } = surveyedParts({ heights, inside, cols, rows, x0: 0, z0: 0, cell: 1 });
+  assert.equal(open, 36);
   assert.equal(parts.length, 2, JSON.stringify(parts.map((p) => [p.height, p.cells])));
   const [tall, low] = parts.sort((a, b) => b.height - a.height);
   assert.ok(Math.abs(tall!.height - 20.6) < 0.2 && Math.abs(low!.median - 8) < 0.01);

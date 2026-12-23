@@ -4,7 +4,7 @@
 ![Node 24 o più recente](https://img.shields.io/badge/node-24-339933?logo=node.js&logoColor=white)
 ![three.js](https://img.shields.io/badge/three.js-r188-black?logo=three.js)
 ![WebGL2](https://img.shields.io/badge/WebGL-2-990000?logo=webgl&logoColor=white)
-![Test](https://img.shields.io/badge/test-194-success)
+![Test](https://img.shields.io/badge/test-200-success)
 
 Scegli un riquadro di Terra. Sestante ne legge la ripresa satellitare, la ricostruisce in 3D e ti ci fa camminare dentro in prima persona, con la borsa di strumenti di un ricercatore sul campo e un registro che si scrive da solo.
 
@@ -52,7 +52,7 @@ Immagini di sfondo nelle schermate: Esri, Maxar, Earthstar Geographics e la comu
 - **Node 24** o più recente. Il server usa `node:sqlite` e il TypeScript nativo di Node, senza passaggi di compilazione. Test e server girano sia su Node 24 sia su Node 26; il collaudo completo nel motore è stato fatto su Node 26.
 - **Un browser con WebGL2** e l'accelerazione grafica attiva: Firefox o Chromium. La grafica gira tutta nel browser, quindi il server non ha bisogno di una GPU.
 - **La rete**, per tessere e dati. Ciò che è già stato visto resta in cache.
-- Circa 500 MB per il progetto con le sue dipendenze, più la cache, che cresce con i luoghi visitati.
+- Circa 800 MB per il progetto con le sue dipendenze, o 500 senza le librerie CUDA (vedi [Installazione](#installazione)), più la cache, che cresce con i luoghi visitati.
 
 Sviluppato e provato su Debian 13 con una RTX 3060, in Chromium con Vulkan e in Firefox ESR 153. In Firefox, col motore WebGPU, sono stati provati la camminata, gli strumenti in mano, le misure nel mondo e le fotografie; non ogni pannello.
 
@@ -66,13 +66,21 @@ npm run build
 npm start
 ```
 
-Poi apri http://localhost:4173. Senza chiavi funziona già tutto ciò che usa fonti libere: la sezione [Chiavi personali](#chiavi-personali) dice cosa si aggiunge con quelle gratuite.
+Poi apri http://localhost:4173. Su Linux a 64 bit `npm ci` scarica da NuGet anche 285 MB di librerie CUDA per `onnxruntime-node`, che Sestante non usa: la rete di segmentazione gira su WebGPU o sul processore. Per evitarle:
+
+```bash
+ONNXRUNTIME_NODE_INSTALL=skip npm ci
+```
+
+L'installazione da zero, con la cache di npm vuota e senza quelle librerie, è stata provata il 23 dicembre 2026 su Node 26: 97 pacchetti, poi test, build e avvio con entrambi i motori.
+
+Senza chiavi funziona già tutto ciò che usa fonti libere: la sezione [Chiavi personali](#chiavi-personali) dice cosa si aggiunge con quelle gratuite.
 
 | Comando | Cosa fa |
 | --- | --- |
 | `npm start` | Server di produzione sulla porta 4173, con la build in `dist/` |
 | `npm run dev` | Sviluppo con Vite e ricarica a caldo (usa anche la porta successiva) |
-| `npm test` | I 194 test, su scene sintetiche di cui si conosce la verità |
+| `npm test` | I 200 test, su scene sintetiche di cui si conosce la verità |
 | `npm run typecheck` | Controllo dei tipi |
 
 Variabili d'ambiente: `PORT` per la porta, `SESTANTE_DATA` per la cartella dei dati (predefinita `data/` nel progetto). Il server ascolta solo su `127.0.0.1`.
@@ -118,7 +126,7 @@ Per contenere il costo, la cascata d'ombra vicina si ridisegna a ogni fotogramma
 
 Sestante può far leggere la ripresa anche a FLAIR-INC, una rete dell'IGN francese che distingue edifici, asfalto, terra, acqua, conifere, latifoglie, arbusti ed erba. Senza, tutto funziona con le regole proprie. Servono due cose:
 
-1. `onnxruntime-node`, che `npm ci` installa come dipendenza facoltativa (circa 570 MB). Usa la scheda grafica tramite WebGPU, se c'è, altrimenti il processore: circa 1 s per ripresa su una RTX 3060, 5 s sul processore.
+1. `onnxruntime-node`, che `npm ci` installa come dipendenza facoltativa (circa 570 MB, 285 dei quali di librerie CUDA che qui non servono). Usa la scheda grafica tramite WebGPU, se c'è, altrimenti il processore: circa 1 s per ripresa su una RTX 3060, 5 s sul processore.
 2. Il modello in `data/models/flair-rgb15.onnx` (98 MB): `npm run modello` lo scarica dalla release [modello-flair-rgb15-v1](https://github.com/Indr1d-C0ld/Sestante/releases/tag/modello-flair-rgb15-v1) e ne verifica l'impronta. È il file dell'IGN convertito da PyTorch a ONNX, con i pesi invariati. Chi preferisce convertirlo da sé trova i comandi in [tools/flair-to-onnx.py](tools/flair-to-onnx.py): servono Python e PyTorch per il solo processore (circa 1 GB, fuori dal progetto), e il file dell'IGN viene aperto in modo che legga solo numeri, senza eseguire codice.
 
 ```bash
@@ -553,7 +561,7 @@ Secondo il rilievo laser, sette edifici su dieci hanno un tetto con più di 1,5 
 - **la pendenza resta sotto i 39 gradi sulle piante complesse**, se la mappa non dà l'altezza del tetto: la larghezza presunta dall'area, su una L o attorno a una corte, è molto più grande di quella delle ali, e le falde venivano a 60 gradi;
 - **la scheda dell'edificio dice da dove viene la forma:** mappa, colore della ripresa, dimensioni, oppure nessuna.
 
-**Dove c'è un rilievo laser**, il pulsante **Edifici e alberi dal laser**, nella scheda LiDAR, dà agli edifici anche il tetto rilevato. La gronda è alla quota mediana del tetto; sopra, il tetto segue il rilievo, ricostruito come una superficie di triangoli su punti ogni 1,5 m dentro il sedime e lungo i suoi bordi. Vale per i tetti coerenti, con il colmo entro 5 m dalla mediana e la mediana almeno al 60% del colmo, e per quelli più ripidi ma continui, come una navata: a Parigi 406 edifici su 479. Gli altri si dividono in parti o stanno piani alla loro quota mediana, come spiegato più sotto. I limiti hanno due ragioni:
+**Dove c'è un rilievo laser**, il pulsante **Edifici e alberi dal laser**, nella scheda LiDAR, dà agli edifici anche il tetto rilevato. La gronda è alla quota mediana del tetto; sopra, il tetto segue il rilievo, ricostruito come una superficie di triangoli su punti ogni 1,5 m dentro il sedime e lungo i suoi bordi. Vale per i tetti coerenti, con il colmo entro 5 m dalla mediana e la mediana almeno al 60% del colmo, e per quelli più ripidi ma continui, come una navata: a Parigi 329 edifici su 479. Altri 130 si dividono in parti, e i restanti stanno piani alla loro quota mediana, come spiegato più sotto. I limiti hanno due ragioni:
 - **gronda bassa.** Con la gronda al 15° percentile i muri scendevano fino a cortili non mappati e corpi bassi dentro il sedime, e i tetti pendevano come tende;
 - **sedimi misti.** Un sedime che contiene un corpo basso e uno alto, o una gru, diventava una roccia.
 
@@ -561,25 +569,25 @@ La scheda dell'edificio dice "come rilevata", oppure "troppo irregolare per una 
 
 I primi tetti rilevati, visti dal drone, sembravano rocce. Disegnati in rilievo ombreggiato senza la foto, mostravano la causa: i punti stavano su una griglia allineata a nord e a est, mentre colmi e rotture delle mansarde corrono lungo le facciate, e ogni colmo obliquo diventava un dente di sega. Ora la griglia segue la direzione principale dei lati del sedime (la media delle direzioni dei lati, pesata sulla lunghezza, a meno di un angolo retto), e il rilievo passa prima per una mediana su 3 × 3 celle che toglie camini, sfiati e rumore senza spostare falde e colmi. Su una zona di Parigi la distanza media dal rilievo resta 2,25 m e le piccole curvature calano di un quarto; a Lione da 2,61 a 2,62 m. Sono state provate anche una media su 5 × 5, che arrotondava i tetti come cuscini, e la ricostruzione per falde piane, regioni con la stessa pendenza sostituite dal loro piano, che non faceva meglio della mediana. La screziatura che resta è la foto: le ombre dei camini sono quelle che il satellite ha visto.
 
-**I sedimi misti si dividono nelle parti che il laser vede.** Per la mappa un isolato con un fronte di sei piani, una bottega di un piano sul retro e un cortile è spesso un solo edificio; per il laser sono tre cose. Dentro un sedime il cui tetto non è coerente, le celle vicine stanno nella stessa parte quando la superficie fra l'una e l'altra cambia di 1,6 m al massimo, come lungo una falda, e in parti diverse dove salta, come a un muro. Le parti più piccole di 12 m² si uniscono alla vicina con cui confinano di più, così un camino non diventa un'ala. Le parti più basse di 2,5 m sono corti e passaggi e restano aperte. Ogni parte diventa un corpo con il proprio contorno (i bordi delle celle, semplificati), la propria altezza e il tetto rilevato se è coerente; altrimenti ha un tetto piatto alla sua quota mediana. Il colore resta quello dell'edificio, e la scheda dice che è una parte vista dal laser. Un sedime che darebbe una parte sola tiene il contorno della mappa, che è più preciso di quello del rilievo.
+**I sedimi misti si dividono nelle parti che il laser vede.** Per la mappa un isolato con un fronte di sei piani, una bottega di un piano sul retro e un cortile è spesso un solo edificio; per il laser sono tre cose. Dentro un sedime il cui tetto non è coerente, o che contiene almeno 12 m² molto più bassi della gronda, le celle vicine stanno nella stessa parte quando la superficie fra l'una e l'altra cambia di 1,6 m al massimo, come lungo una falda, e in parti diverse dove salta, come a un muro. Le parti più piccole di 12 m², e quelle che stanno per più di tre quarti lungo il bordo, si uniscono alla vicina con cui confinano di più, così un camino o il muro del vicino non diventano un'ala. Le parti più basse di 2,5 m sono corti e passaggi e restano aperte. Ogni parte diventa un corpo con il proprio contorno, che sulle facciate è quello della mappa e solo fra una parte e l'altra viene dal rilievo, la propria altezza e il tetto rilevato se è coerente; altrimenti ha un tetto piatto alla sua quota mediana. Il colore resta quello dell'edificio, e la scheda dice che è una parte vista dal laser. Un sedime che darebbe una parte sola resta com'è, salvo che il laser vi veda una corte di almeno 12 m²: allora la corte si apre.
 
 Il confronto qui sotto non è una validazione: le parti vengono dal rilievo stesso. Dice quanto il corpo ricostruito si avvicina a ciò che il laser ha visto, cella per cella su tutto il sedime e corti comprese, rispetto a un blocco unico al colmo o alla quota mediana (mediana fra i sedimi, in metri; riquadri di 600 m, dicembre 2026):
 
 | Luogo | Sedimi divisi | Parti | Blocco al colmo | Blocco alla mediana | Parti |
 | --- | --- | --- | --- | --- | --- |
-| Amsterdam | 1 | 3 | 6,1 | 3,7 | 2,6 |
-| Anversa | 80 | 209 | 6,3 | 3,5 | 1,8 |
-| Bristol | 31 | 88 | 8,5 | 3,6 | 2,2 |
-| Leeds | 45 | 226 | 12,3 | 4,2 | 1,9 |
-| Lione | 30 | 99 | 9,7 | 4,8 | 2,3 |
-| Londra | 67 | 158 | 6,9 | 4,2 | 1,9 |
-| Manchester | 19 | 55 | 10,8 | 5,0 | 2,7 |
-| Marsiglia | 45 | 99 | 8,0 | 4,2 | 2,0 |
-| Nantes | 30 | 71 | 7,1 | 3,4 | 1,9 |
-| Parigi | 53 | 167 | 7,4 | 4,1 | 1,6 |
-| Rennes | 37 | 128 | 7,4 | 3,7 | 1,8 |
-| Rotterdam | 26 | 79 | 10,2 | 5,7 | 1,7 |
-| Zurigo | 9 | 22 | 8,0 | 5,5 | 1,5 |
+| Amsterdam | 12 | 22 | 5,6 | 4,3 | 1,4 |
+| Anversa | 172 | 419 | 5,5 | 3,5 | 1,3 |
+| Bristol | 59 | 161 | 5,8 | 3,5 | 1,7 |
+| Leeds | 71 | 276 | 7,5 | 3,9 | 1,6 |
+| Lione | 79 | 213 | 5,6 | 3,6 | 1,3 |
+| Londra | 106 | 227 | 5,7 | 4,0 | 1,7 |
+| Manchester | 47 | 131 | 7,5 | 4,9 | 2,0 |
+| Marsiglia | 109 | 239 | 6,3 | 4,1 | 1,2 |
+| Nantes | 87 | 202 | 5,6 | 3,5 | 1,3 |
+| Parigi | 130 | 368 | 5,6 | 3,6 | 1,3 |
+| Rennes | 91 | 257 | 5,8 | 3,7 | 1,4 |
+| Rotterdam | 74 | 163 | 7,2 | 5,0 | 0,8 |
+| Zurigo | 36 | 78 | 5,2 | 3,5 | 1,2 |
 
 **Il rilievo segue la mappa.** Quando la ripresa è inclinata e non è allineata a terra, il programma sposta gli edifici di qualche metro perché combacino con i tetti della foto. Fino alla 2.6.0 il laser si leggeva nel punto spostato: ogni sagoma prendeva una fetta di strada o di vicino. Nascevano così tetti sbilenchi, lame sottili, torrette, ed edifici interi spezzati in parti che non esistono. Dalla 2.6.1 il rilievo si sposta insieme alla mappa.
 
@@ -587,7 +595,7 @@ Il confronto qui sotto non è una validazione: le parti vengono dal rilievo stes
 
 *Lione, dall'alto. Colore: quanto il tetto disegnato si scosta dal laser. I bordi rossi e blu lungo i muri erano la lettura di lato. Il rosso che resta è in gran parte di corti che la mappa non segna e di edifici dal tetto irregolare, che in questa figura sono ancora un blocco all'altezza del colmo: la correzione è più sotto.*
 
-La prova non dà per buona la mappa: si fa scorrere il rilievo sotto le sagome e si cerca dove le riempie meglio. In dieci città il punto migliore sta fra 0,2 e 1,9 m dalla posizione corretta, e fra 1,5 e 5,1 m da quella di prima. Il metro o due che restano sono scarti fra la mappa e il rilievo, e non vengono corretti.
+La prova non dà per buona la mappa: si fa scorrere il rilievo sotto le sagome e si cerca dove le riempie meglio. In dieci città il punto migliore sta fra 0,2 e 1,9 m dalla posizione corretta, e fra 1,5 e 5,1 m da quella di prima. Il metro o due che restano sono scarti fra la mappa e il rilievo: da dove vengono, e quando si correggono, è spiegato [più sotto](#il-rilievo-inglese-e-la-mappa-fuori-posto).
 
 | Luogo | Spostamento | Tetto disegnato contro il laser, prima | Dopo | Edifici sotto i 150 m², prima | Dopo | Sedimi divisi, prima | Dopo |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -611,7 +619,7 @@ Cosa resta com'era con lo spostamento:
 - **Il laser GEDI** ha impronte larghe 25 m, con una posizione incerta di una decina: tre metri non le cambiano.
 - **Le misure contro il laser pubblicate qui prima di dicembre 2026** leggevano di lato dove la mappa era spostata. Rifatte in sette città, nei gruppi di almeno quaranta edifici lo scarto tipico delle altezze stimate cambia al massimo di 0,9 m, in meglio o in peggio, e la tendenza fino a 1,5 m; la sovrapposizione delle ombre di un decimo di punto. Quella delle chiome sale di 9 punti a Lione e cambia al massimo di 4 altrove, perché ora gli edifici si escludono sia dove sono sia dove la foto li mostra.
 
-**Il muro del vicino non è il tetto.** Fra mappa e rilievo resta comunque un metro o due. In una casa bassa fra due palazzi basta perché lungo il bordo del sedime cada il muro accanto: poche celle altissime, che bastavano a fissare il colmo. In tredici città 1.111 edifici, in gran parte piccoli, restavano un blocco all'altezza del punto più alto, spesso quello del vicino: nelle otto città più colpite, da 5 a 9 m troppo in alto nel caso tipico. Ora, quando il tetto non torna:
+**Il muro del vicino non è il tetto.** Fra mappa e rilievo può restare un metro o due. In una casa bassa fra due palazzi basta perché lungo il bordo del sedime cada il muro accanto: poche celle altissime, che bastavano a fissare il colmo. In tredici città 1.111 edifici, in gran parte piccoli, restavano un blocco all'altezza del punto più alto, spesso quello del vicino: nelle otto città più colpite, da 5 a 9 m troppo in alto nel caso tipico. Ora, quando il tetto non torna:
 - **si rilegge lontano dal bordo**, con le sole celle ad almeno 1,5 m dal contorno, o nella metà interna se l'edificio è stretto. Circa tre volte su quattro il tetto diventa coerente e si disegna come rilevato;
 - **una striscia lungo il bordo non è un'ala:** nella divisione in parti si unisce a quella con cui confina;
 - **un tetto ripido ma continuo si disegna**, se non più del 5% dei suoi passi supera 1,6 m per metro, cioè se dentro non ci sono muri;
@@ -638,9 +646,55 @@ Cosa resta com'era con lo spostamento:
 | Rotterdam | 25 | 5 | 2,57 m | 1,99 m | 5,67 m | 4,99 m |
 | Zurigo | 33 | 11 | 1,43 m | 1,07 m | 3,34 m | 2,15 m |
 
-Anche questa non è una validazione: il confronto è con lo stesso rilievo, su tutto il sedime, strisce del vicino comprese. Su circa 8.500 edifici, 827 si avvicinano al laser di oltre mezzo metro, misurando lontano dai bordi, e 20 se ne allontanano. I due casi peggiori, a Lione, sono ripostigli di 10 e 14 m² larghi due metri: lì una fila di celle è del vicino e l'altra no, e dal rilievo non si capisce quale. Dei 512 edifici ancora senza tetto rilevato, 323 sono troppo piccoli per averne uno, meno di 12 celle, e prendono solo l'altezza; 189 sono piani alla mediana.
+Anche questa non è una validazione: il confronto è con lo stesso rilievo, su tutto il sedime, strisce del vicino comprese. Su circa 8.500 edifici, 827 si avvicinano al laser di oltre mezzo metro, misurando lontano dai bordi, e 20 se ne allontanano. I due casi peggiori, a Lione, sono ripostigli di 10 e 14 m² larghi due metri: lì una fila di celle è del vicino e l'altra no, e dal rilievo quasi mai si capisce quale. Nelle tredici città gli edifici larghi fino a 3 m sono 728; in 425 cadono dentro muri di altezze diverse, in 21 le celle del vicino si riconoscono perché continuano nel suo tetto, e solo 6 di questi sono sbagliati di oltre 3 m. Non c'è una regola apposta. Dei 512 edifici ancora senza tetto rilevato, 323 sono troppo piccoli per averne uno, meno di 12 celle, e prendono solo l'altezza; 189 sono piani alla mediana.
 
-Lo scarto che resta viene soprattutto dai bordi: il contorno di una parte segue le celle di un metro, e facciate e cornicioni cadono di qua o di là. Un albero in un cortile poteva diventare una parte; a Parigi, Londra, Anversa, Lione e Manchester una sola parte su 1.199 cade per più del 10% sulle chiome lette dalla ripresa. Il rilievo ha una data sua: un corpo costruito o demolito dopo non torna.
+**I corpi bassi sotto un tetto regolare.** Un sedime con un fronte di dodici metri e una bottega di quattro sul retro può avere, nell'insieme, un tetto che passa per coerente: la bottega saliva alla gronda del palazzo, e una corte che la mappa non segna veniva coperta. Dopo la 2.6.1 il sedime si divide anche quando contiene almeno 12 m², lontano dai bordi, sotto i 2,5 m oppure più bassi della gronda di oltre 3 m e di due quinti. I sedimi divisi passano da 473 a 1.073. Le corti vere sono poche: quasi tutto quello che si alzava per errore erano corpi bassi.
+
+![Parigi e Londra: corti e corpi bassi, prima e dopo](docs/screenshots/laser-corpi.jpg)
+
+*Dal drone. Sopra, Parigi: un isolato, contornato in azzurro, con una corte che la mappa non segna. Sotto, Londra: il corpo di mattoni col tetto chiaro, al centro, stava alla quota dei palazzi attorno.*
+
+Le facciate delle parti ora corrono sul contorno della mappa. Prima seguivano i bordi delle celle di un metro e nel caso tipico stavano 20 cm fuori posto, a gradini lungo i lati obliqui.
+
+| Luogo | Scarto medio dal laser, 2.6.1 | Ora | Un edificio su dieci supera, 2.6.1 | Ora | Più vicini di oltre 0,5 m | Più lontani |
+| --- | --- | --- | --- | --- | --- | --- |
+| Amsterdam | 1,73 m | 1,24 m | 3,56 m | 2,51 m | 9 | 0 |
+| Anversa | 1,66 m | 1,51 m | 2,89 m | 2,53 m | 94 | 7 |
+| Bristol | 1,61 m | 1,53 m | 3,38 m | 3,14 m | 28 | 17 |
+| Leeds | 1,96 m | 1,58 m | 3,59 m | 2,83 m | 50 | 2 |
+| Lione | 1,86 m | 1,69 m | 4,11 m | 3,66 m | 56 | 3 |
+| Londra | 2,12 m | 1,62 m | 3,85 m | 2,88 m | 166 | 5 |
+| Manchester | 2,19 m | 1,86 m | 4,78 m | 3,33 m | 47 | 4 |
+| Marsiglia | 1,49 m | 1,39 m | 3,40 m | 3,02 m | 71 | 8 |
+| Nantes | 1,51 m | 1,37 m | 3,00 m | 2,48 m | 57 | 2 |
+| Parigi | 1,89 m | 1,56 m | 3,57 m | 2,70 m | 71 | 3 |
+| Rennes | 1,51 m | 1,39 m | 2,84 m | 2,39 m | 50 | 3 |
+| Rotterdam | 1,99 m | 1,29 m | 4,99 m | 3,18 m | 49 | 3 |
+| Zurigo | 1,07 m | 0,94 m | 2,15 m | 1,64 m | 22 | 0 |
+
+Anche qui il confronto è con lo stesso rilievo e non è una validazione. Per le città inglesi la colonna 2.6.1 è giudicata col rilievo rimesso al suo posto (paragrafo seguente), quindi non coincide con la tabella sopra. Su circa 8.500 edifici 770 si avvicinano al laser di oltre mezzo metro, misurando lontano dai bordi, e 57 se ne allontanano. Fra i peggiori, quelli guardati uno per uno sono quasi tutti sedimi dove il corpo alto è una striscia lungo il bordo: per il programma è il muro del vicino, e a volte potrebbe non esserlo. Con una soglia più permissiva i casi peggiorati calano di poco (ad Anversa da 7 a 3, a Lione da 3 a 0) e le strisce false aumentano (a Leeds da 38 a 55).
+
+#### Il rilievo inglese e la mappa fuori posto
+
+**Le coordinate britanniche.** Il rilievo inglese è pubblicato nella griglia nazionale britannica. Il programma ci arrivava con la formula consueta a sette parametri, che sbaglia di qualche metro e quasi allo stesso modo su tutta una città: 1,8 m a Londra, 1,7 m a Leeds e a Manchester, 0,3 m a Bristol. Il laser si leggeva quindi di lato. Ora usa OSTN15, la tabella con cui Ordnance Survey definisce la griglia: ne scarica solo i nodi attorno al riquadro, circa 260 kB. L'esempio ufficiale di Caister torna entro 2 mm; con la formula mancava di 3,4 m. Se la tabella non si raggiunge il programma usa la formula, lo scrive nel registro del server e non conserva quella griglia. Le misure inglesi pubblicate qui prima di questa correzione, comprese le tabelle precedenti salvo quella dei sedimi divisi, leggevano il rilievo con quello spostamento e non sono state rifatte.
+
+**Quando è la mappa a stare fuori posto.** In qualche città tutte le sagome stanno un metro abbondante di lato rispetto al rilievo, nello stesso verso. Il programma lo misura sui muri liberi, quelli senza un altro edificio davanti: un muro è al suo posto se il rilievo salta di almeno 2,5 m fra un metro dentro e un metro fuori. Cerca lo spostamento che rimette a posto più muri e lo accetta solo se:
+- supera mezzo metro;
+- due metà degli edifici, misurate separatamente, danno lo stesso valore entro 0,7 m;
+- ciascuna metà migliora di almeno 3 punti i muri dell'altra.
+
+| Luogo | Spostamento della mappa | Muri al loro posto, prima | Dopo |
+| --- | --- | --- | --- |
+| Manchester | 1,4 m | 60% | 71% |
+| Leeds | 1,3 m | 54% | 62% |
+| Bristol | 1,1 m | 56% | 62% |
+| Le altre dieci | nessuno | — | — |
+
+Il laser si legge allora nel punto spostato, gli edifici restano dove li mette la mappa, e il rapporto lo dichiara. Un controllo che non usa i muri liberi va nello stesso verso: la dispersione delle quote dentro le sagome scende da 2,14 a 1,95 m a Manchester, da 1,72 a 1,57 a Bristol e da 2,21 a 2,14 a Leeds, e spostando dalla parte opposta sale ovunque. A Bristol il guadagno è il più incerto: lì sta la quota più alta di edifici peggiorati, 17 contro 28. Gli alberi non si spostano, perché si leggono dalla foto e non dalla mappa.
+
+#### Cosa resta, e il banco di prova dei tetti
+
+Quello che resta fra i tetti disegnati e il laser viene dai bordi, dove facciate e cornicioni cadono di qua o di là, e dai tetti che nessuna forma spiega. Un albero in un cortile può diventare una parte: 31 parti su 2.756 cadono per più del 10% sotto le chiome lette dalla ripresa, una per più di metà. Il rilievo ha una data sua: un corpo costruito o demolito dopo non torna.
 
 Il banco di prova misura la distanza media fra la superficie dei tetti e il rilievo, cella per cella, e la confronta con tetti piatti alla stessa altezza. La colonna "prima" è il modello con i tetti a falde solo sulle piante quasi rettangolari; "ora" li mette anche sulle altre, sullo scheletro dei lati. A Parigi quasi tutti i tetti vengono ormai dal laser e restano fuori dalla misura:
 
@@ -897,7 +951,7 @@ La vecchia fonte Carto ora richiede una chiave: è stata sostituita con Esri gri
 
 ## Fonti e licenze
 
-AHN, IGN LiDAR HD, Environment Agency, swisstopo, Digitaal Vlaanderen, Geobasis NRW, GUGiK e USGS 3DEP per i rilievi laser. Esri World Imagery e Wayback, Sentinel-2 cloudless di EOX, OpenStreetMap (ODbL), Mapzen Terrain Tiles su AWS, Open-Meteo, Nominatim, Copernicus Sentinel e Copernicus DEM (ESA), NASA GIBS, CMR, FIRMS, Harmony, GEDI e NASADEM (LP DAAC), il geoide EGM96 della NGA servito dal progetto PROJ, Element 84 Earth Search, OpenWeather, Panoramax, Wikimedia Commons e Wikipedia (le foto e i testi mantengono autore e licenza, mostrati accanto). La rete di segmentazione facoltativa è [FLAIR-INC RGB 15 classi](https://huggingface.co/IGNF/FLAIR-INC_rgb_15cl_resnet34-unet) dell'IGN (Institut national de l'information géographique et forestière), con pesi sotto Licence Ouverte Etalab 2.0; non è inclusa nel repository. Ogni fonte mantiene i propri termini d'uso: sono pensate per un uso personale e di ricerca, non per la ridistribuzione.
+AHN, IGN LiDAR HD, Environment Agency, swisstopo, Digitaal Vlaanderen, Geobasis NRW, GUGiK e USGS 3DEP per i rilievi laser. La griglia OSTN15 di Ordnance Survey (© Crown copyright, licenza BSD), servita dal progetto PROJ, per le coordinate britanniche. Esri World Imagery e Wayback, Sentinel-2 cloudless di EOX, OpenStreetMap (ODbL), Mapzen Terrain Tiles su AWS, Open-Meteo, Nominatim, Copernicus Sentinel e Copernicus DEM (ESA), NASA GIBS, CMR, FIRMS, Harmony, GEDI e NASADEM (LP DAAC), il geoide EGM96 della NGA servito dal progetto PROJ, Element 84 Earth Search, OpenWeather, Panoramax, Wikimedia Commons e Wikipedia (le foto e i testi mantengono autore e licenza, mostrati accanto). La rete di segmentazione facoltativa è [FLAIR-INC RGB 15 classi](https://huggingface.co/IGNF/FLAIR-INC_rgb_15cl_resnet34-unet) dell'IGN (Institut national de l'information géographique et forestière), con pesi sotto Licence Ouverte Etalab 2.0; non è inclusa nel repository. Ogni fonte mantiene i propri termini d'uso: sono pensate per un uso personale e di ricerca, non per la ridistribuzione.
 
 ## Struttura
 
@@ -928,6 +982,7 @@ Tecnologie: Node con TypeScript nativo e `node:sqlite` sul server; React 19, Map
 - Il suolo oltre il riquadro è un mosaico a bassa risoluzione, senza edifici.
 - Dove SRTM ha già registrato una struttura massiccia, come le piramidi di Giza, il rilievo e l'edificio mappato si sovrappongono.
 - Le altezze lette dalle ombre risentono dell'inclinazione del satellite e di ciò su cui cade l'ombra: sono stime, e la scheda ne riporta l'attendibilità. Misurano il livello della gronda, non il colmo. Dove asfalto al sole e in ombra non si distinguono, come nel riquadro di Parigi, lo scarto tipico supera i 7 m: la lastra viene segnalata e quelle letture non decidono l'altezza dell'edificio.
+- Lo spostamento della mappa rispetto al rilievo si corregge solo se è comune a tutto il riquadro: una sagoma sbagliata per conto suo resta letta dove sta. Gli edifici larghi due o tre metri possono prendere l'altezza del muro accanto.
 - Ombre e parallasse vuole almeno quattro fotografie satellitari diverse: fra ventinove centri con un rilievo laser, sedici le avevano. Non legge i tetti sotto i 90 m² né quelli a meno di 21 m dal bordo del riquadro, dà un'altezza sola per sagoma, e la sua scala porta un errore di circa il 10% comune a tutti gli edifici. Dove le torri a gradoni sono molte, come nella City di Londra, si rifiuta.
 - L'allineamento a terra vuole una ripresa con una sola geometria, o cucita da fotografie che i tetti confermano una per una: finora è riuscito solo a Parigi, su due riprese. Le altre restano appoggiate ai tetti, col suolo qualche metro fuori posto. La misura legge un quadrato di al massimo 800 m di lato attorno a te: se fuori da lì il riquadro mostra un'altra fotografia, la ripresa non si allinea. I contorni vengono da Esri, che a volte risponde in un minuto o non risponde: allora la ripresa conta come una sola, e la scheda lo dice. Il laser non allinea le riprese cucite.
 - La datazione degli edifici può sbagliare con alberi e cantieri, e sul Colosseo non esiste una verità di confronto: ogni voce riporta la certezza e va controllata a occhio. Gli scatti con la sola data di pubblicazione non contribuiscono.

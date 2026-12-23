@@ -537,7 +537,8 @@ export function LidarTab(props: LabProps) {
                   onLidarReport(row);
                   const treeLine = row.trees ? ` Alberi: ${row.trees.measured} con l'altezza del laser, ${row.trees.removed} letti dalla ripresa tolti perché il laser lì non vede nulla sopra i 3 m (il rilievo ha una data sua: un albero piantato dopo non c'è).` : "";
                   const partLine = row.parts ? ` ${row.parts.outlines} sedimi contenevano corpi di altezze diverse (ali, annessi bassi, corti) e sono stati divisi nelle ${row.parts.parts} parti che il laser vede, ciascuna con la sua altezza; le corti restano aperte.` : "";
-                  addNote("sistema", `Il LiDAR ha fissato ${row.changed} altezze`, `${row.name}: ${row.seen} edifici visti. Le altezze scritte sulla mappa restano, per poterle confrontare.${partLine}${treeLine}`, { instrument: "LiDAR" });
+                  const mapLine = row.map ? ` In questo riquadro la mappa sta ${Math.hypot(row.map.x, row.map.z).toFixed(1)} m fuori posto rispetto al rilievo, tutta nello stesso verso: il laser è stato letto di conseguenza (muri ritrovati: dal ${Math.round(row.map.walls[0] * 100)} al ${Math.round(row.map.walls[1] * 100)}%).` : "";
+                  addNote("sistema", `Il LiDAR ha fissato ${row.changed} altezze`, `${row.name}: ${row.seen} edifici visti. Le altezze scritte sulla mappa restano, per poterle confrontare.${mapLine}${partLine}${treeLine}`, { instrument: "LiDAR" });
                 })
               }
             >
@@ -569,7 +570,7 @@ export function LidarTab(props: LabProps) {
         <div>
           <div className="section-title">Altezze dal rilievo: {report.name}</div>
           <p className="small">
-            {report.seen} edifici misurati, {report.changed} altezze sostituite. Le altezze scritte sulla mappa non vengono toccate.{report.parts ? ` ${report.parts.outlines} sedimi divisi in ${report.parts.parts} parti ad altezze diverse.` : ""}{report.trees ? ` Alberi: ${report.trees.measured} misurati, ${report.trees.removed} tolti perché il laser lì non vede nulla di alto.` : ""}
+            {report.seen} edifici misurati, {report.changed} altezze sostituite. Le altezze scritte sulla mappa non vengono toccate.{report.parts ? ` ${report.parts.outlines} sedimi divisi in ${report.parts.parts} parti ad altezze diverse.` : ""}{report.map ? ` La mappa sta ${Math.hypot(report.map.x, report.map.z).toFixed(1)} m fuori posto rispetto al rilievo, che è stato letto di conseguenza.` : ""}{report.trees ? ` Alberi: ${report.trees.measured} misurati, ${report.trees.removed} tolti perché il laser lì non vede nulla di alto.` : ""}
           </p>
           <table className="data">
             <thead>

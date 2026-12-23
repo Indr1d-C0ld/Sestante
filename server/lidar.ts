@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fromArrayBuffer, fromUrl } from "geotiff";
 import proj4Module from "proj4";
+import { britishGrid, shiftsAround } from "./osgb.ts";
 import { DATA, UA } from "./sources.ts";
 
 /**
@@ -27,7 +28,10 @@ const CRS: Record<string, string> = {
   "EPSG:2180": "+proj=tmerc +lat_0=0 +lon_0=19 +k=0.9993 +x_0=500000 +y_0=-5300000 +ellps=GRS80 +units=m +no_defs",
 };
 
-type Raster = { values: ArrayLike<number>; width: number; height: number; x0: number; y0: number; dx: number; dy: number; crs: string | null; nodata: number | null };
+type Forward = (point: [number, number]) => [number, number];
+
+/** `forward` takes longitude and latitude to the raster's own grid; null when it is laid on them already. */
+type Raster = { values: ArrayLike<number>; width: number; height: number; x0: number; y0: number; dx: number; dy: number; forward: Forward | null; nodata: number | null };
 
 type Fetcher = (kind: LidarKind, box: Box, cols: number, rows: number) => Promise<Raster[]>;
 
@@ -53,14 +57,14 @@ async function getBytes(url: string) {
   return bytes;
 }
 
-async function readTiff(bytes: ArrayBuffer, crs: string | null): Promise<Raster> {
+async function readTiff(bytes: ArrayBuffer, forward: Forward | null): Promise<Raster> {
   const tiff = await fromArrayBuffer(bytes);
   const image = await tiff.getImage();
   const [x0, y0, x1, y1] = image.getBoundingBox();
   const width = image.getWidth();
   const height = image.getHeight();
   const [values] = (await image.readRasters({ interleave: false })) as unknown as [ArrayLike<number>];
-  return { values, width, height, x0: x0!, y0: y1!, dx: (x1! - x0!) / width, dy: (y1! - y0!) / height, crs, nodata: image.getGDALNoData() };
+  return { values, width, height, x0: x0!, y0: y1!, dx: (x1! - x0!) / width, dy: (y1! - y0!) / height, forward, nodata: image.getGDALNoData() };
 }
 
 /** Some WCS wrap the file in a multipart answer with its description: the raster starts at the TIFF signature. */
@@ -74,8 +78,27 @@ function tiffPart(bytes: ArrayBuffer) {
   throw new Error("il servizio non ha restituito un raster");
 }
 
-function nativeBox(box: Box, crs: string) {
-  const forward = proj4("WGS84", CRS[crs]!).forward;
+const BRITISH = "EPSG:27700";
+/** Boxes whose British coordinates came from the formula, the exact table being out of reach: their grids are not kept. */
+const rough = new Set<string>();
+
+/** Longitude and latitude to a national grid. The formula is good to half a metre everywhere but in Great Britain. */
+async function gridOf(crs: string, box: Box): Promise<Forward> {
+  const key = JSON.stringify(box);
+  if (crs === BRITISH) {
+    try {
+      const exact = britishGrid(await shiftsAround(box));
+      rough.delete(key);
+      return exact;
+    } catch (error) {
+      rough.add(key);
+      console.warn(`OSTN15 non disponibile, coordinate britanniche approssimate di qualche metro: ${(error as Error).message}`);
+    }
+  }
+  return proj4("WGS84", CRS[crs]!).forward;
+}
+
+function nativeBox(box: Box, forward: Forward) {
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
@@ -97,10 +120,11 @@ function wcs(endpoint: string, coverage: Record<LidarKind, string | null>, crs: 
   return async (kind, box, cols, rows) => {
     const id = coverage[kind];
     if (!id) return [];
-    const b = nativeBox(box, crs);
+    const forward = await gridOf(crs, box);
+    const b = nativeBox(box, forward);
     const code = crs.split(":")[1];
     const params = [`SERVICE=WCS`, `VERSION=2.0.1`, `REQUEST=GetCoverage`, `COVERAGEID=${encodeURIComponent(id)}`, `FORMAT=image/tiff`, `SUBSET=${axes[0]}(${b.minX.toFixed(1)},${b.maxX.toFixed(1)})`, `SUBSET=${axes[1]}(${b.minY.toFixed(1)},${b.maxY.toFixed(1)})`];
-    if (crs === "EPSG:27700" || crs === "EPSG:28992") params.push(`SUBSETTINGCRS=http://www.opengis.net/def/crs/EPSG/0/${code}`);
+    if (crs === BRITISH || crs === "EPSG:28992") params.push(`SUBSETTINGCRS=http://www.opengis.net/def/crs/EPSG/0/${code}`);
     // Big boxes come scaled down to what the output grid can show.
     const wantX = Math.min(4096, Math.ceil(Math.max((b.maxX - b.minX) / step, 1)));
     const wantY = Math.min(4096, Math.ceil(Math.max((b.maxY - b.minY) / step, 1)));
@@ -108,7 +132,7 @@ function wcs(endpoint: string, coverage: Record<LidarKind, string | null>, crs: 
     if (Math.max(wantX, wantY) > over) params.push(`SCALEFACTOR=${(over / Math.max(wantX, wantY)).toFixed(4)}`);
     const glue = endpoint.includes("?") ? "&" : "?";
     const bytes = await getBytes(`${endpoint}${glue}${params.join("&")}`);
-    return [await readTiff(tiffPart(bytes), crs)];
+    return [await readTiff(tiffPart(bytes), forward)];
   };
 }
 
@@ -126,7 +150,7 @@ const france: Fetcher = async (kind, box, cols, rows) => {
   const url = `https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=${layer}&STYLES=&CRS=EPSG:4326&BBOX=${box.s},${box.w},${box.n},${box.e}&WIDTH=${width}&HEIGHT=${height}&FORMAT=image/x-bil;bits=32`;
   const bytes = await getBytes(url);
   if (bytes.byteLength !== width * height * 4) throw new Error("data.geopf.fr: griglia inattesa");
-  return [{ values: new Float32Array(bytes), width, height, x0: box.w, y0: box.n, dx: (box.e - box.w) / width, dy: (box.n - box.s) / height, crs: null, nodata: -99999 }];
+  return [{ values: new Float32Array(bytes), width, height, x0: box.w, y0: box.n, dx: (box.e - box.w) / width, dy: (box.n - box.s) / height, forward: null, nodata: -99999 }];
 };
 
 /** Switzerland publishes 1 km tiles as cloud-optimised files, found through its catalogue. */
@@ -146,7 +170,8 @@ function swiss(): Fetcher {
       const known = newest.get(match[2]!);
       if (!known || known.year < match[1]!) newest.set(match[2]!, { year: match[1]!, href: asset.href });
     }
-    const b = nativeBox(box, "EPSG:2056");
+    const forward = await gridOf("EPSG:2056", box);
+    const b = nativeBox(box, forward);
     const out: Raster[] = [];
     for (const { href } of newest.values()) {
       const tiff = await fromUrl(href);
@@ -162,7 +187,7 @@ function swiss(): Fetcher {
       const bottom = Math.min(height, Math.ceil((y1! - b.minY) / dy));
       if (right <= left || bottom <= top) continue;
       const [values] = (await image.readRasters({ window: [left, top, right, bottom], interleave: false })) as unknown as [ArrayLike<number>];
-      out.push({ values, width: right - left, height: bottom - top, x0: x0! + left * dx, y0: y1! - top * dy, dx, dy, crs: "EPSG:2056", nodata: image.getGDALNoData() });
+      out.push({ values, width: right - left, height: bottom - top, x0: x0! + left * dx, y0: y1! - top * dy, dx, dy, forward, nodata: image.getGDALNoData() });
     }
     return out;
   };
@@ -268,15 +293,14 @@ const inside = (box: Box, b: Box) => box.n <= b.n && box.s >= b.s && box.e <= b.
 function resample(rasters: Raster[], box: Box, cols: number, rows: number) {
   const out = new Float32Array(cols * rows).fill(Number.NaN);
   for (const raster of rasters) {
-    const forward = raster.crs ? proj4("WGS84", CRS[raster.crs]!).forward : null;
-    const { width, height, values, nodata } = raster;
+    const { width, height, values, nodata, forward } = raster;
     const valid = (v: number) => Number.isFinite(v) && v > -1000 && v < 9000 && (nodata == null || v !== nodata);
     for (let j = 0; j < rows; j++) {
       const lat = box.n - ((j + 0.5) / rows) * (box.n - box.s);
       for (let i = 0; i < cols; i++) {
         if (!Number.isNaN(out[j * cols + i]!)) continue;
         const lon = box.w + ((i + 0.5) / cols) * (box.e - box.w);
-        const [x, y] = forward ? (forward([lon, lat]) as [number, number]) : [lon, lat];
+        const [x, y] = forward ? forward([lon, lat]) : [lon, lat];
         const px = (x - raster.x0) / raster.dx - 0.5;
         const py = (raster.y0 - y) / raster.dy - 0.5;
         if (px < -0.5 || py < -0.5 || px > width - 0.5 || py > height - 0.5) continue;
@@ -299,11 +323,11 @@ function resample(rasters: Raster[], box: Box, cols: number, rows: number) {
 export async function lidarGrid(id: string, kind: LidarKind, box: Box, cols: number, rows: number) {
   const provider = LIDAR_PROVIDERS.find((row) => row.id === id);
   if (!provider) throw new Error("rilievo sconosciuto");
-  const file = join(CACHE, `${createHash("md5").update(JSON.stringify({ id, kind, box, cols, rows })).digest("hex")}.f32`);
+  const file = join(CACHE, `${createHash("md5").update(JSON.stringify({ id, kind, box, cols, rows, grid: id === "ea" ? "ostn15" : undefined })).digest("hex")}.f32`);
   if (existsSync(file)) return readFileSync(file);
   const grid = resample(await provider.fetch(kind, box, cols, rows), box, cols, rows);
   const bytes = Buffer.from(grid.buffer);
-  writeFileSync(file, bytes);
+  if (id !== "ea" || !rough.has(JSON.stringify(box))) writeFileSync(file, bytes);
   return bytes;
 }
 

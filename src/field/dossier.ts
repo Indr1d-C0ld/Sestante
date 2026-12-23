@@ -3,7 +3,7 @@ import { formatLatLon, pointInRing } from "../core/geo.ts";
 import type { Evidence, EvidenceStance, Expedition, Hypothesis } from "../core/types.ts";
 import type { LaserAssessment } from "../vision/laser.ts";
 import { fillGaps, standingHeight } from "../vision/lidar.ts";
-import { cellsInside, laySurvey } from "../vision/survey.ts";
+import { cellsInside, laySurvey, mapOffset, readBeside } from "../vision/survey.ts";
 import { formatVolume, planMeasures } from "../vision/volume.ts";
 import type { ShadowPlate } from "../vision/shadowTest.ts";
 import type { Engine } from "../world/engine.ts";
@@ -85,7 +85,8 @@ export async function gatherEvidence({ engine, expedition, hypothesis, plates, l
       const [dsm, dtm] = await Promise.all([api.lidarGrid(best.id, "dsm", box, cols, rows), api.lidarGrid(best.id, "dtm", box, cols, rows)]);
       const ground = fillGaps(dtm, cols, rows).heights;
       // The outline is drawn where the world shows standing things, so the survey is read as it is under the buildings.
-      const survey = laySurvey(dsm, ground, cols, rows, projection.halfX, projection.halfZ, engine.data.frame);
+      const laid = laySurvey(dsm, ground, cols, rows, projection.halfX, projection.halfZ, engine.data.frame);
+      const survey = readBeside(laid, mapOffset(laid, engine.data.buildings));
       const row = standingHeight(dsm, ground, cellsInside(survey, [ring]));
       if (!row) skipped.push(`${best.name}: troppe poche celle dentro il contorno.`);
       else {

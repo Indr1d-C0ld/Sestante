@@ -12,7 +12,7 @@ const median = (values: number[]) => {
 };
 import { errorStats } from "../vision/laser.ts";
 import { fillGaps, hillshade, localRelief, standingHeight, type ReliefGrid, type StandingHeight } from "../vision/lidar.ts";
-import { cellCentre, cellsInside, cellUnder, laySurvey, ownCells, riseOf, roofPatch, type Survey } from "../vision/survey.ts";
+import { cellCentre, cellsInside, cellUnder, laySurvey, mapOffset, ownCells, readBeside, riseOf, roofPatch, type Survey } from "../vision/survey.ts";
 import type { Building } from "./load.ts";
 import type { Engine } from "../world/engine.ts";
 
@@ -97,18 +97,20 @@ export async function applyLidar(engine: Engine, offer: LidarOffer): Promise<Lid
   const { cols, rows } = lidarSize(engine, offer);
   const box = engine.data.spec.bbox;
   const [dsm, dtm] = await Promise.all([api.lidarGrid(offer.id, "dsm", box, cols, rows), api.lidarGrid(offer.id, "dtm", box, cols, rows)]);
-  const survey = surveyUnder(engine, dsm, fillGaps(dtm, cols, rows).heights, cols, rows);
-  const differences = new Map<string, number[]>();
-  const tallest: LidarReport["tallest"] = [];
-  let changed = 0;
-  let seen = 0;
-  const built = new Uint8Array(cols * rows);
   // Parts made by an earlier run of this, and the outlines they replaced, start over.
   engine.data.buildings = engine.data.buildings.filter((b) => !b.id.includes(SURVEY_PART));
   for (const b of engine.data.buildings) if (b.splitBySurvey) {
     b.hidden = false;
     b.splitBySurvey = false;
   }
+  const laid = surveyUnder(engine, dsm, fillGaps(dtm, cols, rows).heights, cols, rows);
+  const beside = mapOffset(laid, engine.data.buildings);
+  const survey = readBeside(laid, beside);
+  const differences = new Map<string, number[]>();
+  const tallest: LidarReport["tallest"] = [];
+  let changed = 0;
+  let seen = 0;
+  const built = new Uint8Array(cols * rows);
   const added: Building[] = [];
   for (const { b, row, cells } of standingBuildings(engine, survey)) {
     for (const k of cells) built[k] = 1;
@@ -117,11 +119,11 @@ export async function applyLidar(engine: Engine, offer: LidarOffer): Promise<Lid
     let roof = readRoof(survey, cells);
     // A mostly empty outline says little: what stands in it may be the neighbour's wall and nothing else.
     if (roof.cells * 2 < row.cells) roof.sound = false;
-    // An outline holding parts of different heights gives way to the parts the survey sees. One part alone would only
-    // trade the map's outline for the survey's coarser one.
-    const parts = !given && !roof.sound && roof.cells >= 12 && !b.isPart ? splitByParts(b, survey) : [];
+    // An outline holding bodies of different heights, or a courtyard, gives way to the parts the survey sees. So does one
+    // whose roof would pass for sound with a one-storey shop under it, raised to the eave of the rest.
+    const parts = !given && roof.cells >= 12 && !b.isPart && (!roof.sound || hasLowBody(survey, b, cells, roof.eave)) ? splitByParts(b, survey, roof.sound ? roof.eave : Infinity) : [];
     // Else the mismatch is mostly the wall next door, along the edge: the roof is read again from the cells further in.
-    if (!roof.sound && parts.length < 2) {
+    if (!roof.sound && !parts.length) {
       const inner = readRoof(survey, ownCells(survey, b.rings, cells));
       if (inner.cells >= 3 || inner.height < 2) roof = { ...inner, cells: roof.cells };
       // Only the neighbours stand here: whatever the map means was not there when the laser passed.
@@ -137,7 +139,7 @@ export async function applyLidar(engine: Engine, offer: LidarOffer): Promise<Lid
     b.confidence = 0.95;
     b.height = roof.height;
     b.top = base + roof.height;
-    if (parts.length >= 2) {
+    if (parts.length) {
       b.hidden = true;
       b.splitBySurvey = true;
       added.push(...parts);
@@ -176,6 +178,7 @@ export async function applyLidar(engine: Engine, offer: LidarOffer): Promise<Lid
     bySource: [...differences].map(([label, errors]) => errorStats(label, errors)).sort((a, b) => b.n - a.n),
     tallest: tallest.slice(0, 8),
     trees,
+    map: beside ?? undefined,
     parts: added.length ? { outlines: new Set(added.map((b) => familyId(b.id))).size, parts: added.length } : undefined,
   };
 }
@@ -254,12 +257,23 @@ function treesOnTall(engine: Engine, survey: Survey) {
   return read.length ? { n: read.length, onTall: read.filter((tree) => tallestUnder(survey, tree) > 3).length / read.length } : null;
 }
 
+/** Lower than the eave by a storey and by two fifths: another body, not the foot of a slope. */
+const isLow = (height: number, eave: number) => height < 2.5 || (height < eave - 3 && height < eave * 0.6);
+
+/** Whether an outline could hold a low body or a courtyard of 12 m2 or more, away from its edges. */
+function hasLowBody(survey: Survey, b: Building, cells: number[], eave: number) {
+  const low = cells.filter((k) => isLow(riseOf(survey, k), eave));
+  const cell = survey.cellX * survey.cellZ;
+  return low.length * cell >= 12 && ownCells(survey, b.rings, cells).filter((k) => isLow(riseOf(survey, k), eave)).length * cell >= 12;
+}
+
 /**
- * One footprint split into the parts the survey sees: wings, annexes, with courtyards left open. Each part stands as a
+ * One footprint split into the parts the survey sees: wings, annexes, with courtyards left open. None when the split says
+ * nothing new: a single part with no courtyard, or, under a roof sound as it is, no body much lower than its `eave`. Each part stands as a
  * building of its own (a part, as OpenStreetMap's building:part), with the parent's colour and tags, its own height, and
  * the surveyed roof when its roof is coherent, else a flat top at its median height.
  */
-function splitByParts(b: Building, survey: Survey): Building[] {
+function splitByParts(b: Building, survey: Survey, eave: number): Building[] {
   const patch = roofPatch(survey, b.rings[0]!);
   const inside = new Uint8Array(patch.cols * patch.rows);
   for (let j = 0; j < patch.rows; j++) {
@@ -270,8 +284,9 @@ function splitByParts(b: Building, survey: Survey): Building[] {
     const { x, z } = cellCentre(survey, k);
     own[Math.round((z - patch.z0) / survey.cellZ) * patch.cols + Math.round((x - patch.x0) / survey.cellX)] = 1;
   }
-  const parts = surveyedParts({ heights: patch.heights, inside, own, cols: patch.cols, rows: patch.rows, x0: patch.x0 - patch.cell / 2, z0: patch.z0 - patch.cell / 2, cell: patch.cell });
-  if (!parts.length) return [];
+  const { parts, open } = surveyedParts({ heights: patch.heights, inside, own, outline: b.rings, cols: patch.cols, rows: patch.rows, x0: patch.x0 - patch.cell / 2, z0: patch.z0 - patch.cell / 2, cell: patch.cell });
+  if (!parts.length || (parts.length < 2 && open < 12)) return [];
+  if (Number.isFinite(eave) && open < 12 && !parts.some((part) => isLow(part.median, eave))) return [];
   const ground0 = b.top - b.height;
   const smooth = smoothRoof(patch);
   return parts.map((part, index) => {
@@ -330,7 +345,8 @@ export async function benchmark(engine: Engine, offer: LidarOffer): Promise<Benc
   for (let k = 0; k < surface.length; k++) surface[k] = Number.isFinite(dsm[k]!) ? Math.max(dsm[k]!, ground[k]!) : ground[k]!;
   const grid: SurfaceGrid = { surface, ground, cols, rows, cellX: (p.halfX * 2) / cols, cellZ: (p.halfZ * 2) / rows };
 
-  const survey = surveyUnder(engine, dsm, ground, cols, rows);
+  const laid = surveyUnder(engine, dsm, ground, cols, rows);
+  const survey = readBeside(laid, mapOffset(laid, engine.data.buildings));
   const onPlate = surveyUnder(engine, dsm, ground, cols, rows, true);
   // Out of the ground's scores: where a building really is, and where the plate shows its roof.
   const built = new Uint8Array(cols * rows);
