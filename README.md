@@ -72,7 +72,7 @@ Poi apri http://localhost:4173. Su Linux a 64 bit `npm ci` scarica da NuGet anch
 ONNXRUNTIME_NODE_INSTALL=skip npm ci
 ```
 
-L'installazione da zero, con la cache di npm vuota e senza quelle librerie, è stata provata il 23 dicembre 2026 su Node 26: 97 pacchetti, poi test, build e avvio con entrambi i motori.
+L'installazione da zero, con la cache di npm vuota e senza quelle librerie, è stata provata il 23 dicembre 2026 su Node 26: 97 pacchetti, poi test, build e avvio con entrambi i motori. Quella prova non registrò se il motore WebGPU disegnasse davvero con WebGPU: nello stesso Chromium senza finestra, ricontrollato poche ore dopo, la tela WebGPU restava vuota e il motore ripiegava su WebGL2, quindi va considerata fatta così. Con WebGPU vero la 2.6.2 è stata aperta a parte, in Firefox ESR 153, a Manchester e a Lione.
 
 Senza chiavi funziona già tutto ciò che usa fonti libere: la sezione [Chiavi personali](#chiavi-personali) dice cosa si aggiunge con quelle gratuite.
 
@@ -118,7 +118,7 @@ Il campo ha due motori. La scelta predefinita è **Automatico**: il motore WebGP
 
 **Differenze che restano dal motore WebGL2.** Quel motore conserva le facciate piatte e non ha corsie, tegole, raggi e rese. Nel motore WebGPU le gocce di pioggia cadono tutte alla stessa velocità, mentre nell'altro ognuna ha la sua: in TSL ogni fattore per goccia le spingeva fuori dalla scatola, e la causa non è stata trovata.
 
-**Prestazioni.** Su una RTX 3060 a 1920×1080, senza risoluzione dinamica, la scheda impiega circa 8 ms per fotogramma a Parigi e Lione e 10 ms a Roma, che ha 2.240 alberi; il fotogramma intero di Roma dura 12,4 ms, contro 7,7 ms col motore WebGL2, che disegna molto meno. Le voci più care sono l'occlusione ambientale (circa 2,4 ms prima di dimezzarne i campioni) e le nuvole (0,8 ms). Sono letture prese mentre la macchina compilava altro, quindi vanno lette come limiti superiori: sotto carico pieno la stessa scena di Roma è arrivata a 60 ms, e la misura a macchina libera, coi motori alternati, è da rifare. Se il fotogramma si allunga, la risoluzione dinamica lo accorcia.
+**Prestazioni.** Su una RTX 3060 a 1920×1080, senza risoluzione dinamica, la scheda impiega circa 8 ms per fotogramma a Parigi e Lione e 10 ms a Roma, che ha 2.240 alberi; il fotogramma intero di Roma dura 12,4 ms, contro 7,7 ms col motore WebGL2, che disegna molto meno. Le voci più care sono l'occlusione ambientale (circa 2,4 ms prima di dimezzarne i campioni) e le nuvole (0,8 ms). Sono letture prese mentre la macchina compilava altro, quindi vanno lette come limiti superiori: sotto carico pieno la stessa scena di Roma è arrivata a 60 ms. Anche il confronto fra i due motori è solo indicativo: il carico rallenta il motore WebGL2, che dipende di più dal processore, molto più dell'altro. La misura a macchina libera, coi motori alternati, è ancora da fare: tentata la notte fra il 23 e il 24 dicembre 2026, a raffiche di circa due secondi per motore, non ha trovato nessuna coppia di raffiche col processore occupato meno del 55%, la soglia fissata per tenerla. Se il fotogramma si allunga, la risoluzione dinamica lo accorcia.
 
 Per contenere il costo, la cascata d'ombra vicina si ridisegna a ogni fotogramma, la seconda ogni due e la terza ogni quattro; gli edifici sono un unico blocco; nuvole, raggi e bagliore non vengono eseguiti quando la loro impostazione è a zero.
 
