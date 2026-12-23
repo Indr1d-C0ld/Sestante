@@ -15,6 +15,8 @@ export type PartGrid = {
   heights: Float32Array;
   /** 1 where the cell's centre is inside the footprint. */
   inside: Uint8Array;
+  /** 1 where the cell is far enough from the outline to be this building and not the wall next door. */
+  own?: Uint8Array;
   cols: number;
   rows: number;
   /** World position of the first cell's corner (not centre), and the cell size. */
@@ -32,21 +34,25 @@ const OPEN = 2.5;
 
 /**
  * Connected parts of the footprint by height continuity. Parts smaller than `minCells` join the neighbour they share most
- * edge with: one tall cell of a chimney or a lamp is not a wing.
+ * edge with: one tall cell of a chimney or a lamp is not a wing. So do parts without a cell of the building's `own`: a
+ * strip a metre wide along the outline is the neighbour's wall, seen because map and survey disagree by about as much.
  */
 export function segmentParts(grid: PartGrid, minCells = 12) {
-  const { heights, inside, cols, rows } = grid;
+  const { heights, inside, own, cols, rows } = grid;
   const label = new Int32Array(cols * rows).fill(-1);
   const sizes: number[] = [];
+  const mine: boolean[] = [];
   let count = 0;
   for (let start = 0; start < cols * rows; start++) {
     if (!inside[start] || label[start]! >= 0 || !Number.isFinite(heights[start]!)) continue;
     const stack = [start];
     label[start] = count;
     let size = 0;
+    let deep = !own;
     while (stack.length) {
       const k = stack.pop()!;
       size++;
+      if (own?.[k]) deep = true;
       const i = k % cols;
       const j = (k - i) / cols;
       for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
@@ -61,13 +67,14 @@ export function segmentParts(grid: PartGrid, minCells = 12) {
       }
     }
     sizes.push(size);
+    mine.push(deep);
     count++;
   }
   // Small parts join their most connected neighbour, smallest first, until none is left.
   for (let pass = 0; pass < 4; pass++) {
     let moved = false;
     for (let p = 0; p < count; p++) {
-      if (sizes[p]! === 0 || sizes[p]! >= minCells) continue;
+      if (sizes[p]! === 0 || (sizes[p]! >= minCells && mine[p])) continue;
       const touch = new Map<number, number>();
       for (let k = 0; k < cols * rows; k++) {
         if (label[k] !== p) continue;
@@ -83,6 +90,7 @@ export function segmentParts(grid: PartGrid, minCells = 12) {
       for (const [q, c] of touch) if (c > most) [best, most] = [q, c];
       if (best < 0) continue;
       for (let k = 0; k < cols * rows; k++) if (label[k] === p) label[k] = best;
+      mine[best] ||= mine[p]!;
       sizes[best]! += sizes[p]!;
       sizes[p] = 0;
       moved = true;
@@ -206,24 +214,28 @@ export function surveyedParts(grid: PartGrid, tolerance = 0.8, minArea = 12): Su
   const { label, count } = segmentParts(grid);
   const out: SurveyedPart[] = [];
   for (let p = 0; p < count; p++) {
-    const values: number[] = [];
+    const all: number[] = [];
+    const deep: number[] = [];
     const mask = new Uint8Array(grid.cols * grid.rows);
     for (let k = 0; k < mask.length; k++) {
       if (label[k] !== p) continue;
       mask[k] = 1;
-      values.push(grid.heights[k]!);
+      all.push(grid.heights[k]!);
+      if (grid.own?.[k]) deep.push(grid.heights[k]!);
     }
-    if (!values.length) continue;
+    if (!all.length) continue;
+    // Its heights from its own cells, where there are enough of them.
+    const values = deep.length >= 6 ? deep : all;
     values.sort((a, b) => a - b);
     const median = values[values.length >> 1]!;
-    if (median < OPEN || values.length * grid.cell * grid.cell < minArea) continue;
+    if (median < OPEN || all.length * grid.cell * grid.cell < minArea) continue;
     const rings = traceRings(mask, grid.cols, grid.rows, grid.x0, grid.z0, grid.cell)
       .map((ring) => simplifyRing(ring, tolerance))
       .filter((ring) => Math.abs(signedArea(ring)) >= grid.cell * grid.cell * 2);
     if (!rings.length) continue;
     // The largest ring is the outline; the others, inside it, are holes.
     rings.sort((a, b) => Math.abs(signedArea(b)) - Math.abs(signedArea(a)));
-    out.push({ rings, height: values[Math.floor((values.length - 1) * 0.95)]!, median, cells: values.length });
+    out.push({ rings, height: values[Math.floor((values.length - 1) * 0.95)]!, median, cells: all.length });
   }
   return out;
 }

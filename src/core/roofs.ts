@@ -210,6 +210,31 @@ export function smoothRoof(grid: RoofGrid): RoofGrid {
   return { ...grid, heights: out };
 }
 
+/**
+ * How much of a surveyed roof is steeper than any real slope (1.6 m per metre), between its eave and its top: walls and
+ * wells inside the outline, which would come out as a rock. Sound roofs stay under a few percent.
+ */
+export function steepShare(grid: RoofGrid, rings: number[][], eave: number, top: number) {
+  let pairs = 0;
+  let steep = 0;
+  const at = (i: number, j: number) => {
+    if (i >= grid.cols || j >= grid.rows || !insideRings(grid.x0 + i * grid.cell, grid.z0 + j * grid.cell, rings)) return NaN;
+    return Math.max(eave, Math.min(top, grid.heights[j * grid.cols + i]!));
+  };
+  for (let j = 0; j < grid.rows; j++) {
+    for (let i = 0; i < grid.cols; i++) {
+      const h = at(i, j);
+      if (!Number.isFinite(h)) continue;
+      for (const near of [at(i + 1, j), at(i, j + 1)]) {
+        if (!Number.isFinite(near)) continue;
+        pairs++;
+        if (Math.abs(near - h) > 1.6 * grid.cell) steep++;
+      }
+    }
+  }
+  return pairs ? steep / pairs : 0;
+}
+
 /** Bilinear reading of a roof patch; NaN outside it or where the survey has no value. */
 export function roofGridAt(grid: RoofGrid, x: number, z: number) {
   const gx = (x - grid.x0) / grid.cell;

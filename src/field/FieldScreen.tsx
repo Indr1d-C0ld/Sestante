@@ -429,7 +429,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
         ["Altezza", `${b.height.toFixed(1)} m, ${(b.height / engine.settings.altEgoHeight).toFixed(1)} volte te`],
         ["Fonte altezza", describe[b.source]],
         ["Piani", b.levels ? String(b.levels) : "—"],
-        ["Copertura", `${ROOF_NAMES[b.roofShape] ?? b.roofShape}${b.roofFrom === "presunta" ? ", presunta dalle dimensioni" : b.roofFrom === "colore" ? ", presunta dal colore della ripresa" : b.roofFrom === "LiDAR" ? ", dal rilievo laser" : b.roofFrom === "mappa" ? ", dalla mappa" : ""}`],
+        ["Copertura", b.roofFrom === "LiDAR" && b.roofShape === "flat" ? "troppo irregolare per una forma sola: disegnata piana, alla quota mediana del rilievo laser" : `${ROOF_NAMES[b.roofShape] ?? b.roofShape}${b.roofFrom === "presunta" ? ", presunta dalle dimensioni" : b.roofFrom === "colore" ? ", presunta dal colore della ripresa" : b.roofFrom === "LiDAR" ? ", dal rilievo laser" : b.roofFrom === "mappa" ? ", dalla mappa" : ""}`],
         ["Sedime", `${b.area.toFixed(0)} m²`],
       ];
       if (b.shadowHeight != null && b.source !== "ombra") rows.push(["Dall'ombra", `${b.shadowHeight.toFixed(1)} m`]);

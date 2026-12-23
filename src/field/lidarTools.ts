@@ -2,7 +2,7 @@ import { api, type LidarOffer } from "../core/api.ts";
 import type { BenchReport, LidarReport } from "../core/types.ts";
 import { castShadows, fitSunAltitude, maskScore, resampleMask, type SurfaceGrid } from "../vision/bench.ts";
 import { leanFromSurface, type Lean } from "../vision/lean.ts";
-import { distanceToRings, insideRings, nearRectangle, roofSurfaceAt, smoothRoof, STEEP_REACH, steepShape, type RoofGrid } from "../core/roofs.ts";
+import { distanceToRings, insideRings, nearRectangle, roofSurfaceAt, smoothRoof, STEEP_REACH, steepShape, steepShare } from "../core/roofs.ts";
 import { familyId, SURVEY_PART, surveyedParts } from "../core/lidarParts.ts";
 import { skeletonDepth } from "../core/skeleton.ts";
 
@@ -12,19 +12,9 @@ const median = (values: number[]) => {
 };
 import { errorStats } from "../vision/laser.ts";
 import { fillGaps, hillshade, localRelief, standingHeight, type ReliefGrid, type StandingHeight } from "../vision/lidar.ts";
+import { cellCentre, cellsInside, cellUnder, laySurvey, ownCells, riseOf, roofPatch, type Survey } from "../vision/survey.ts";
 import type { Building } from "./load.ts";
 import type { Engine } from "../world/engine.ts";
-
-const pointInside = (x: number, z: number, ring: ArrayLike<number>) => {
-  let hit = false;
-  const n = ring.length / 2;
-  for (let i = 0, j = n - 1; i < n; j = i++) {
-    const zi = ring[i * 2 + 1]!;
-    const zj = ring[j * 2 + 1]!;
-    if (zi > z !== zj > z && x < ((ring[j * 2]! - ring[i * 2]!) * (z - zi)) / (zj - zi) + ring[i * 2]!) hit = !hit;
-  }
-  return hit;
-};
 
 /** Output size for a box: never finer than the survey, and never beyond what a browser holds comfortably. */
 export function lidarSize(engine: Engine, offer: LidarOffer) {
@@ -32,6 +22,13 @@ export function lidarSize(engine: Engine, offer: LidarOffer) {
   const step = Math.max(offer.resolution, (Math.max(p.halfX, p.halfZ) * 2) / 2048);
   return { cols: Math.round((p.halfX * 2) / step), rows: Math.round((p.halfZ * 2) / step), cellX: (p.halfX * 2) / Math.round((p.halfX * 2) / step), cellZ: (p.halfZ * 2) / Math.round((p.halfZ * 2) / step) };
 }
+
+/**
+ * The survey where this world stands: carried along with the map, so that an outline finds its own building. The plate
+ * alone (`onPlate`) is another matter: what it shows on the ground is off by less than its roofs, and by an unknown amount.
+ */
+const surveyUnder = (engine: Engine, dsm: ArrayLike<number>, ground: ArrayLike<number>, cols: number, rows: number, onPlate = false) =>
+  laySurvey(dsm, ground, cols, rows, engine.data.projection.halfX, engine.data.projection.halfZ, onPlate ? undefined : engine.data.frame);
 
 export async function bareGround(engine: Engine, offer: LidarOffer): Promise<ReliefGrid & { filled: number }> {
   const { cols, rows, cellX, cellZ } = lidarSize(engine, offer);
@@ -76,6 +73,22 @@ export function reliefCanvas(grid: ReliefGrid, radius = 15) {
   return out;
 }
 
+/** Of a roof no single eave and ridge explain, the share of steep steps up to which its surface is still drawn. */
+const STEEP_ENOUGH = 0.05;
+
+/**
+ * A roof read from some of its cells: the ridge (95th percentile), the eave (median of what stands), and whether they make
+ * one roof: ridge within 5 m of the median, median at least 60% of the ridge. A low annex beside a tall wing, or a crane,
+ * turned into a rock.
+ */
+function readRoof(survey: Survey, cells: number[]) {
+  const rises = cells.map((k) => riseOf(survey, k)).filter(Number.isFinite).sort((x, y) => x - y);
+  const standing = rises.filter((v) => v > 1);
+  const height = rises[Math.floor((rises.length - 1) * 0.95)] ?? 0;
+  const eave = standing[Math.floor(standing.length * 0.5)] ?? 0;
+  return { height, eave, cells: standing.length, sound: height - eave <= 5 && eave >= height * 0.6 };
+}
+
 /**
  * Heights from a surface model minus a ground model, footprint by footprint. A height written on the map is kept: the
  * comparison is what tells which of the two to trust. Surveys have their own date, which may be years from the plate's.
@@ -84,10 +97,7 @@ export async function applyLidar(engine: Engine, offer: LidarOffer): Promise<Lid
   const { cols, rows } = lidarSize(engine, offer);
   const box = engine.data.spec.bbox;
   const [dsm, dtm] = await Promise.all([api.lidarGrid(offer.id, "dsm", box, cols, rows), api.lidarGrid(offer.id, "dtm", box, cols, rows)]);
-  const ground = fillGaps(dtm, cols, rows).heights;
-  const p = engine.data.projection;
-  const cellX = (p.halfX * 2) / cols;
-  const cellZ = (p.halfZ * 2) / rows;
+  const survey = surveyUnder(engine, dsm, fillGaps(dtm, cols, rows).heights, cols, rows);
   const differences = new Map<string, number[]>();
   const tallest: LidarReport["tallest"] = [];
   let changed = 0;
@@ -100,48 +110,62 @@ export async function applyLidar(engine: Engine, offer: LidarOffer): Promise<Lid
     b.splitBySurvey = false;
   }
   const added: Building[] = [];
-  for (const { b, row, cells } of standingBuildings(engine, dsm, ground, cols, rows)) {
+  for (const { b, row, cells } of standingBuildings(engine, survey)) {
     for (const k of cells) built[k] = 1;
     if (row.coverage < 0.5 || row.height < 2) continue;
+    const given = b.source === "OSM height" || b.source === "ripresa";
+    let roof = readRoof(survey, cells);
+    // A mostly empty outline says little: what stands in it may be the neighbour's wall and nothing else.
+    if (roof.cells * 2 < row.cells) roof.sound = false;
+    // An outline holding parts of different heights gives way to the parts the survey sees. One part alone would only
+    // trade the map's outline for the survey's coarser one.
+    const parts = !given && !roof.sound && roof.cells >= 12 && !b.isPart ? splitByParts(b, survey) : [];
+    // Else the mismatch is mostly the wall next door, along the edge: the roof is read again from the cells further in.
+    if (!roof.sound && parts.length < 2) {
+      const inner = readRoof(survey, ownCells(survey, b.rings, cells));
+      if (inner.cells >= 3 || inner.height < 2) roof = { ...inner, cells: roof.cells };
+      // Only the neighbours stand here: whatever the map means was not there when the laser passed.
+      if (roof.height < 2) continue;
+    }
     seen++;
-    differences.set(b.source, [...(differences.get(b.source) ?? []), b.height - row.height]);
-    tallest.push({ name: b.tags.name ?? "edificio", measured: row.height, mapped: b.height, source: b.source });
-    if (b.source === "OSM height" || b.source === "ripresa") continue;
+    differences.set(b.source, [...(differences.get(b.source) ?? []), b.height - roof.height]);
+    tallest.push({ name: b.tags.name ?? "edificio", measured: roof.height, mapped: b.height, source: b.source });
+    if (given) continue;
+    changed++;
     const base = b.top - b.height;
-    b.height = row.height;
-    b.top = base + row.height;
     b.source = "LiDAR";
     b.confidence = 0.95;
+    b.height = roof.height;
+    b.top = base + roof.height;
+    if (parts.length >= 2) {
+      b.hidden = true;
+      b.splitBySurvey = true;
+      added.push(...parts);
+      continue;
+    }
     // The roof too: the eave at the roof's median height, the surface above it as surveyed. A lower eave pulled the walls
     // down to unmapped courtyards and low annexes inside the outline, and the roofs hung over them like curtains.
-    const rises = cells.map((k) => dsm[k]! - ground[k]!).filter((v) => Number.isFinite(v) && v > 1).sort((x, y) => x - y);
-    const eave = rises[Math.floor(rises.length * 0.5)] ?? 0;
-    // Only coherent roofs: ridge within 5 m of the median and the median at least 60% of the ridge. A footprint holding
-    // a low annex and a tall wing, or a crane, turned into a rock; those keep the shape they had.
-    if (rises.length >= 12 && !(row.height - eave <= 5 && eave >= row.height * 0.6) && !b.isPart) {
-      // An outline holding parts of different heights: it gives way to the parts the survey sees.
-      const parts = splitByParts(b, dsm, ground, cols, rows, cellX, cellZ, p.halfX, p.halfZ);
-      // One part alone would only trade the map's outline for the survey's coarser one.
-      if (parts.length >= 2) {
-        b.hidden = true;
-        b.splitBySurvey = true;
-        added.push(...parts);
-        changed++;
-        continue;
-      }
-    }
-    if (rises.length >= 12 && row.height - eave <= 5 && eave >= row.height * 0.6) {
-      b.roofHeight = Math.max(0, row.height - eave);
-      b.roofGrid = smoothRoof(roofPatch(b.rings[0]!, dsm, ground, cols, rows, cellX, cellZ, p.halfX, p.halfZ));
+    const patch = roof.cells >= 12 ? smoothRoof(roofPatch(survey, b.rings[0]!)) : null;
+    if (patch && (roof.sound || steepShare(patch, b.rings, roof.eave, roof.height) <= STEEP_ENOUGH)) {
+      b.roofHeight = Math.max(0, roof.height - roof.eave);
+      b.roofGrid = patch;
       b.roofShape = "rilevato";
       b.roofFrom = "LiDAR";
+    } else if (!roof.sound && !(b.roofFrom === "mappa" && b.roofShape !== "flat")) {
+      // Wells, walls and terraces no single roof explains: a flat top at the level most of it has. At the height of its
+      // tallest corner it stood 5 to 9 m above the rest of itself. A dome or a spire the map draws keeps its shape.
+      b.height = roof.eave;
+      b.top = base + roof.eave;
+      b.roofHeight = 0;
+      b.roofGrid = undefined;
+      b.roofShape = "flat";
+      b.roofFrom = "LiDAR";
     }
-    if (b.levels) b.levels = Math.max(1, Math.round((row.height - b.roofHeight) / 3.2));
-    changed++;
+    if (b.levels) b.levels = Math.max(1, Math.round((b.height - b.roofHeight) / 3.2));
   }
   engine.data.buildings.push(...added);
   engine.refreshBuildings();
-  const trees = surveyTrees(engine, dsm, ground, built, cols, rows);
+  const trees = surveyTrees(engine, surveyUnder(engine, dsm, survey.ground, cols, rows, true), built);
   tallest.sort((a, b) => b.measured - a.measured);
   return {
     provider: offer.id,
@@ -162,25 +186,11 @@ export async function applyLidar(engine: Engine, offer: LidarOffer): Promise<Lid
  * the plate had almost no relation to the laser's (correlation 0.0 to 0.4), and half of those trees stood on lawns,
  * hedges or shadows. Mapped trees stay, with the laser's height when it has one.
  */
-function surveyTrees(engine: Engine, dsm: ArrayLike<number>, ground: ArrayLike<number>, built: Uint8Array, cols: number, rows: number) {
-  const p = engine.data.projection;
-  const cellX = (p.halfX * 2) / cols;
-  const cellZ = (p.halfZ * 2) / rows;
+function surveyTrees(engine: Engine, survey: Survey, built: Uint8Array) {
   let measured = 0;
   let removed = 0;
   const keep = engine.plate.trees.filter((tree) => {
-    const r = Math.max(cellX, tree.r * 0.7);
-    let top = -Infinity;
-    for (let z = tree.z - r; z <= tree.z + r; z += cellZ) {
-      for (let x = tree.x - r; x <= tree.x + r; x += cellX) {
-        if ((x - tree.x) ** 2 + (z - tree.z) ** 2 > r * r) continue;
-        const i = Math.floor((x + p.halfX) / cellX);
-        const j = Math.floor((z + p.halfZ) / cellZ);
-        if (i < 0 || j < 0 || i >= cols || j >= rows || built[j * cols + i]) continue;
-        const v = dsm[j * cols + i]! - ground[j * cols + i]!;
-        if (Number.isFinite(v)) top = Math.max(top, v);
-      }
-    }
+    const top = tallestUnder(survey, tree, built);
     // Outside the survey, or all under buildings: nothing to say.
     if (top === -Infinity) return true;
     if (top > 3) {
@@ -197,6 +207,22 @@ function surveyTrees(engine: Engine, dsm: ArrayLike<number>, ground: ArrayLike<n
   engine.plate.trees.splice(0, engine.plate.trees.length, ...keep);
   engine.refreshTrees();
   return { measured, removed };
+}
+
+/** The highest point the laser saw under the inner part of a crown, away from the cells in `skip`; -Infinity for none. */
+function tallestUnder(survey: Survey, tree: { x: number; z: number; r: number }, skip?: Uint8Array) {
+  const r = Math.max(survey.cellX, tree.r * 0.7);
+  let top = -Infinity;
+  for (let z = tree.z - r; z <= tree.z + r; z += survey.cellZ) {
+    for (let x = tree.x - r; x <= tree.x + r; x += survey.cellX) {
+      if ((x - tree.x) ** 2 + (z - tree.z) ** 2 > r * r) continue;
+      const k = cellUnder(survey, x, z);
+      if (k < 0 || skip?.[k]) continue;
+      const v = riseOf(survey, k);
+      if (Number.isFinite(v)) top = Math.max(top, v);
+    }
+  }
+  return top;
 }
 
 /**
@@ -223,30 +249,9 @@ function clearOf(built: Uint8Array, cols: number, rows: number, reach: number) {
 }
 
 /** Trees read from the plate that stand on something the survey sees taller than 3 m, anywhere under their crown. */
-function treesOnTall(engine: Engine, dsm: ArrayLike<number>, ground: ArrayLike<number>, cols: number, rows: number) {
-  const p = engine.data.projection;
-  const cellX = (p.halfX * 2) / cols;
-  const cellZ = (p.halfZ * 2) / rows;
-  let n = 0;
-  let tall = 0;
-  for (const tree of engine.plate.trees) {
-    if (tree.source !== "ripresa") continue;
-    n++;
-    const r = Math.max(cellX, tree.r * 0.7);
-    let top = 0;
-    for (let z = tree.z - r; z <= tree.z + r; z += cellZ) {
-      for (let x = tree.x - r; x <= tree.x + r; x += cellX) {
-        if ((x - tree.x) ** 2 + (z - tree.z) ** 2 > r * r) continue;
-        const i = Math.floor((x + p.halfX) / cellX);
-        const j = Math.floor((z + p.halfZ) / cellZ);
-        if (i < 0 || j < 0 || i >= cols || j >= rows) continue;
-        const v = dsm[j * cols + i]! - ground[j * cols + i]!;
-        if (Number.isFinite(v)) top = Math.max(top, v);
-      }
-    }
-    if (top > 3) tall++;
-  }
-  return n ? { n, onTall: tall / n } : null;
+function treesOnTall(engine: Engine, survey: Survey) {
+  const read = engine.plate.trees.filter((tree) => tree.source === "ripresa");
+  return read.length ? { n: read.length, onTall: read.filter((tree) => tallestUnder(survey, tree) > 3).length / read.length } : null;
 }
 
 /**
@@ -254,13 +259,18 @@ function treesOnTall(engine: Engine, dsm: ArrayLike<number>, ground: ArrayLike<n
  * building of its own (a part, as OpenStreetMap's building:part), with the parent's colour and tags, its own height, and
  * the surveyed roof when its roof is coherent, else a flat top at its median height.
  */
-function splitByParts(b: Building, dsm: ArrayLike<number>, ground: ArrayLike<number>, cols: number, rows: number, cellX: number, cellZ: number, halfX: number, halfZ: number): Building[] {
-  const patch = roofPatch(b.rings[0]!, dsm, ground, cols, rows, cellX, cellZ, halfX, halfZ);
+function splitByParts(b: Building, survey: Survey): Building[] {
+  const patch = roofPatch(survey, b.rings[0]!);
   const inside = new Uint8Array(patch.cols * patch.rows);
   for (let j = 0; j < patch.rows; j++) {
     for (let i = 0; i < patch.cols; i++) inside[j * patch.cols + i] = insideRings(patch.x0 + i * patch.cell, patch.z0 + j * patch.cell, b.rings) ? 1 : 0;
   }
-  const parts = surveyedParts({ heights: patch.heights, inside, cols: patch.cols, rows: patch.rows, x0: patch.x0 - patch.cell / 2, z0: patch.z0 - patch.cell / 2, cell: patch.cell });
+  const own = new Uint8Array(patch.cols * patch.rows);
+  for (const k of ownCells(survey, b.rings, cellsInside(survey, b.rings))) {
+    const { x, z } = cellCentre(survey, k);
+    own[Math.round((z - patch.z0) / survey.cellZ) * patch.cols + Math.round((x - patch.x0) / survey.cellX)] = 1;
+  }
+  const parts = surveyedParts({ heights: patch.heights, inside, own, cols: patch.cols, rows: patch.rows, x0: patch.x0 - patch.cell / 2, z0: patch.z0 - patch.cell / 2, cell: patch.cell });
   if (!parts.length) return [];
   const ground0 = b.top - b.height;
   const smooth = smoothRoof(patch);
@@ -291,67 +301,13 @@ function splitByParts(b: Building, dsm: ArrayLike<number>, ground: ArrayLike<num
   });
 }
 
-/** The survey around one footprint, as heights above the ground, one cell beyond its bounds. */
-function roofPatch(ring: number[], dsm: ArrayLike<number>, ground: ArrayLike<number>, cols: number, rows: number, cellX: number, cellZ: number, halfX: number, halfZ: number): RoofGrid {
-  let x0 = Infinity;
-  let x1 = -Infinity;
-  let z0 = Infinity;
-  let z1 = -Infinity;
-  for (let i = 0; i < ring.length; i += 2) {
-    x0 = Math.min(x0, ring[i]!);
-    x1 = Math.max(x1, ring[i]!);
-    z0 = Math.min(z0, ring[i + 1]!);
-    z1 = Math.max(z1, ring[i + 1]!);
-  }
-  const i0 = Math.max(0, Math.floor((x0 + halfX) / cellX) - 1);
-  const i1 = Math.min(cols - 1, Math.ceil((x1 + halfX) / cellX) + 1);
-  const j0 = Math.max(0, Math.floor((z0 + halfZ) / cellZ) - 1);
-  const j1 = Math.min(rows - 1, Math.ceil((z1 + halfZ) / cellZ) + 1);
-  const w = i1 - i0 + 1;
-  const h = j1 - j0 + 1;
-  const heights = new Float32Array(w * h);
-  for (let j = 0; j < h; j++) {
-    for (let i = 0; i < w; i++) {
-      const k = (j0 + j) * cols + i0 + i;
-      const v = dsm[k]! - ground[k]!;
-      heights[j * w + i] = Number.isFinite(v) ? v : NaN;
-    }
-  }
-  // Cells are square enough here: the patch keeps the x spacing.
-  return { x0: (i0 + 0.5) * cellX - halfX, z0: (j0 + 0.5) * cellZ - halfZ, cell: cellX, cols: w, rows: h, heights };
-}
-
 /** Every visible building with what the survey saw inside its outline, and the cells it covers. */
-function standingBuildings(engine: Engine, dsm: ArrayLike<number>, ground: ArrayLike<number>, cols: number, rows: number) {
-  const p = engine.data.projection;
-  const cellX = (p.halfX * 2) / cols;
-  const cellZ = (p.halfZ * 2) / rows;
+function standingBuildings(engine: Engine, survey: Survey) {
   const out: { b: Building; row: StandingHeight; cells: number[] }[] = [];
   for (const b of engine.data.buildings) {
     if (b.hidden) continue;
-    const ring = b.rings[0]!;
-    let x0 = Infinity;
-    let x1 = -Infinity;
-    let z0 = Infinity;
-    let z1 = -Infinity;
-    for (let i = 0; i < ring.length; i += 2) {
-      x0 = Math.min(x0, ring[i]!);
-      x1 = Math.max(x1, ring[i]!);
-      z0 = Math.min(z0, ring[i + 1]!);
-      z1 = Math.max(z1, ring[i + 1]!);
-    }
-    const cells: number[] = [];
-    for (let j = Math.max(0, Math.floor((z0 + p.halfZ) / cellZ)); j < Math.min(rows, Math.ceil((z1 + p.halfZ) / cellZ)); j++) {
-      const z = (j + 0.5) * cellZ - p.halfZ;
-      for (let i = Math.max(0, Math.floor((x0 + p.halfX) / cellX)); i < Math.min(cols, Math.ceil((x1 + p.halfX) / cellX)); i++) {
-        const x = (i + 0.5) * cellX - p.halfX;
-        if (!pointInside(x, z, ring)) continue;
-        let hole = false;
-        for (let h = 1; h < b.rings.length && !hole; h++) hole = pointInside(x, z, b.rings[h]!);
-        if (!hole) cells.push(j * cols + i);
-      }
-    }
-    const row = standingHeight(dsm, ground, cells);
+    const cells = cellsInside(survey, b.rings);
+    const row = standingHeight(survey.dsm, survey.ground, cells);
     if (row) out.push({ b, row, cells });
   }
   return out;
@@ -374,6 +330,9 @@ export async function benchmark(engine: Engine, offer: LidarOffer): Promise<Benc
   for (let k = 0; k < surface.length; k++) surface[k] = Number.isFinite(dsm[k]!) ? Math.max(dsm[k]!, ground[k]!) : ground[k]!;
   const grid: SurfaceGrid = { surface, ground, cols, rows, cellX: (p.halfX * 2) / cols, cellZ: (p.halfZ * 2) / rows };
 
+  const survey = surveyUnder(engine, dsm, ground, cols, rows);
+  const onPlate = surveyUnder(engine, dsm, ground, cols, rows, true);
+  // Out of the ground's scores: where a building really is, and where the plate shows its roof.
   const built = new Uint8Array(cols * rows);
   const bySource = new Map<string, number[]>();
   const fromShadows: number[] = [];
@@ -383,8 +342,9 @@ export async function benchmark(engine: Engine, offer: LidarOffer): Promise<Benc
   const roofFlat: number[] = [];
   const roofGroups = new Map<string, { model: number[]; flat: number[] }>();
   let floorsHeld = 0;
-  for (const { b, row, cells } of standingBuildings(engine, dsm, ground, cols, rows)) {
+  for (const { b, row, cells } of standingBuildings(engine, survey)) {
     for (const k of cells) built[k] = 1;
+    for (const k of cellsInside(onPlate, b.rings)) built[k] = 1;
     if (row.coverage < 0.5 || row.height < 2 || b.source === "LiDAR") continue;
     bySource.set(b.source, [...(bySource.get(b.source) ?? []), b.height - row.height]);
     if (b.shadowHeight != null) {
@@ -407,10 +367,9 @@ export async function benchmark(engine: Engine, offer: LidarOffer): Promise<Benc
     let deepest = 0;
     const at: { x: number; z: number; h: number }[] = [];
     for (const k of cells) {
-      const h = dsm[k]! - ground[k]!;
+      const h = riseOf(survey, k);
       if (!Number.isFinite(h) || h < 2) continue;
-      const x = ((k % cols) + 0.5) * grid.cellX - p.halfX;
-      const z = (Math.floor(k / cols) + 0.5) * grid.cellZ - p.halfZ;
+      const { x, z } = cellCentre(survey, k);
       at.push({ x, z, h });
       if (rise > 0) deepest = Math.max(deepest, distanceToRings(x, z, b.rings));
     }
@@ -465,7 +424,7 @@ export async function benchmark(engine: Engine, offer: LidarOffer): Promise<Benc
     shadowHeights: fromShadows.length ? errorStats("ombra", fromShadows) : null,
     shadowRoof: fromShadowsRoof.length ? errorStats("ombra", fromShadowsRoof) : null,
     shadowFloors: floors ? { n: floors, held: floorsHeld } : null,
-    trees: treesOnTall(engine, dsm, ground, cols, rows),
+    trees: treesOnTall(engine, onPlate),
     roofSurface: roofModel.length ? { n: roofModel.length, model: median(roofModel), flat: median(roofFlat), byFrom: Object.fromEntries([...roofGroups].map(([k, g]) => [k, { n: g.model.length, model: median(g.model), flat: median(g.flat) }])) } : null,
     shadow,
     canopy: maskScore(canopyFound, tall, unbuilt),

@@ -3,6 +3,7 @@ import { formatLatLon, pointInRing } from "../core/geo.ts";
 import type { Evidence, EvidenceStance, Expedition, Hypothesis } from "../core/types.ts";
 import type { LaserAssessment } from "../vision/laser.ts";
 import { fillGaps, standingHeight } from "../vision/lidar.ts";
+import { cellsInside, laySurvey } from "../vision/survey.ts";
 import { formatVolume, planMeasures } from "../vision/volume.ts";
 import type { ShadowPlate } from "../vision/shadowTest.ts";
 import type { Engine } from "../world/engine.ts";
@@ -83,12 +84,9 @@ export async function gatherEvidence({ engine, expedition, hypothesis, plates, l
       const rows = Math.min(1600, Math.round((projection.halfZ * 2) / Math.max(1, best.resolution)));
       const [dsm, dtm] = await Promise.all([api.lidarGrid(best.id, "dsm", box, cols, rows), api.lidarGrid(best.id, "dtm", box, cols, rows)]);
       const ground = fillGaps(dtm, cols, rows).heights;
-      const cells: number[] = [];
-      for (let j = 0; j < rows; j++) {
-        const z = ((j + 0.5) / rows) * 2 * projection.halfZ - projection.halfZ;
-        for (let i = 0; i < cols; i++) if (inside(((i + 0.5) / cols) * 2 * projection.halfX - projection.halfX, z)) cells.push(j * cols + i);
-      }
-      const row = standingHeight(dsm, ground, cells);
+      // The outline is drawn where the world shows standing things, so the survey is read as it is under the buildings.
+      const survey = laySurvey(dsm, ground, cols, rows, projection.halfX, projection.halfZ, engine.data.frame);
+      const row = standingHeight(dsm, ground, cellsInside(survey, [ring]));
       if (!row) skipped.push(`${best.name}: troppe poche celle dentro il contorno.`);
       else {
         const close = Math.abs(row.height - height) <= Math.max(2, height * 0.25);
