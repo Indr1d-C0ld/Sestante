@@ -581,7 +581,7 @@ Il confronto qui sotto non è una validazione: le parti vengono dal rilievo stes
 | Rotterdam | 26 | 79 | 10,2 | 5,7 | 1,7 |
 | Zurigo | 9 | 22 | 8,0 | 5,5 | 1,5 |
 
-**Il rilievo segue la mappa.** Quando la ripresa è inclinata e non è allineata a terra, il programma sposta gli edifici di qualche metro perché combacino con i tetti della foto. Fino alla 2.6.0 il laser si leggeva nel punto spostato: ogni sagoma prendeva una fetta di strada o di vicino. Nascevano così tetti sbilenchi, lame sottili, torrette, ed edifici interi spezzati in parti che non esistono. Ora il rilievo si sposta insieme alla mappa.
+**Il rilievo segue la mappa.** Quando la ripresa è inclinata e non è allineata a terra, il programma sposta gli edifici di qualche metro perché combacino con i tetti della foto. Fino alla 2.6.0 il laser si leggeva nel punto spostato: ogni sagoma prendeva una fetta di strada o di vicino. Nascevano così tetti sbilenchi, lame sottili, torrette, ed edifici interi spezzati in parti che non esistono. Dalla 2.6.1 il rilievo si sposta insieme alla mappa.
 
 ![Lione: scarto fra i tetti disegnati e il laser, prima e dopo](docs/screenshots/laser-posto.jpg)
 
