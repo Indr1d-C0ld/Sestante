@@ -118,7 +118,21 @@ Il campo ha due motori. La scelta predefinita è **Automatico**: il motore WebGP
 
 **Differenze che restano dal motore WebGL2.** Quel motore conserva le facciate piatte e non ha corsie, tegole, raggi e rese. Nel motore WebGPU le gocce di pioggia cadono tutte alla stessa velocità, mentre nell'altro ognuna ha la sua: in TSL ogni fattore per goccia le spingeva fuori dalla scatola, e la causa non è stata trovata.
 
-**Prestazioni.** Su una RTX 3060 a 1920×1080, senza risoluzione dinamica, la scheda impiega circa 8 ms per fotogramma a Parigi e Lione e 10 ms a Roma, che ha 2.240 alberi; il fotogramma intero di Roma dura 12,4 ms, contro 7,7 ms col motore WebGL2, che disegna molto meno. Le voci più care sono l'occlusione ambientale (circa 2,4 ms prima di dimezzarne i campioni) e le nuvole (0,8 ms). Sono letture prese mentre la macchina compilava altro, quindi vanno lette come limiti superiori: sotto carico pieno la stessa scena di Roma è arrivata a 60 ms. Anche il confronto fra i due motori è solo indicativo: il carico rallenta il motore WebGL2, che dipende di più dal processore, molto più dell'altro. La misura a macchina libera, coi motori alternati, è ancora da fare: tentata la notte fra il 23 e il 24 dicembre 2026, a raffiche di circa due secondi per motore, non ha trovato nessuna coppia di raffiche col processore occupato meno del 55%, la soglia fissata per tenerla. Se il fotogramma si allunga, la risoluzione dinamica lo accorcia.
+**Prestazioni.** Tempo medio per aggiornare e disegnare un fotogramma, su una RTX 3060 a 1920×1080, con la qualità Bilanciata e senza risoluzione dinamica. Fra parentesi, la prova più veloce e la più lenta:
+
+| Luogo | Motore WebGPU | Motore WebGL2 | Coppie di prove |
+| --- | --- | --- | --- |
+| Lione, 701 edifici | 7,6 ms (6,8–8,6) | 3,7 ms (3,6–4,1) | 8 |
+| Parigi, 728 edifici | 7,7 ms (7,2–8,5) | 3,2 ms (2,9–3,5) | 8 |
+| Roma, 291 edifici | 8,1 ms (7,1–9,4) | 3,3 ms (2,9–3,9) | 4 |
+
+Il motore WebGPU costa da 2 a 2,5 volte l'altro, che disegna molto meno. Entrambi stanno sotto i 16,7 ms che servono per 60 fotogrammi al secondo; se il fotogramma si allunga, la risoluzione dinamica lo accorcia.
+
+La misura è del 24 dicembre 2026. I motori lavorano a turno sulla stessa vista, 400 fotogrammi di fila ciascuno, e il tempo totale si divide per il loro numero. Valgono solo le coppie in cui il processore è rimasto occupato al massimo al 55%: a Roma sono quattro invece di otto, perché la macchina serviva anche ad altro. Il numero non comprende i pannelli né la consegna dell'immagine alla finestra, che non è stata misurata.
+
+Due serie precedenti sono state scartate. Tenevano la tela visibile in un Chromium senza finestra, che ricopia ogni immagine dalla scheda grafica al processore: col motore WebGL2 circa un fotogramma su otto durava 11 ms in più, mentre l'altro non pagava nulla, perché lì la sua tela resta vuota. Con la tela nascosta quei fotogrammi lenti spariscono. Prima ancora, i valori pubblicati per Roma (12,4 ms contro 7,7) erano stati presi mentre la macchina compilava altro.
+
+Le voci più care del motore WebGPU sono l'occlusione ambientale (circa 2,4 ms prima di dimezzarne i campioni) e le nuvole (0,8 ms). Queste due sono letture a macchina carica, quindi limiti superiori: sotto carico pieno la scena di Roma è arrivata a 60 ms.
 
 Per contenere il costo, la cascata d'ombra vicina si ridisegna a ogni fotogramma, la seconda ogni due e la terza ogni quattro; gli edifici sono un unico blocco; nuvole, raggi e bagliore non vengono eseguiti quando la loro impostazione è a zero.
 
