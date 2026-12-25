@@ -6,7 +6,7 @@ import { surveyedParts } from "../src/core/lidarParts.ts";
 import { cutFace, skeletonDepth, straightSkeleton } from "../src/core/skeleton.ts";
 import { distanceToRings, insideRings, mainDirection, nearRectangle, presumePitched, roofSurfaceAt, smoothRoof, surveyedRoof } from "../src/core/roofs.ts";
 import { aboveLevels, storeyHeight } from "../src/core/storeys.ts";
-import { analyzePlate, asphaltShadowLevel, fillRing, greenCast, leafOn, shadowHeights, type Footprint } from "../src/vision/analyze.ts";
+import { FLOOR_MOST, leastHeight, analyzePlate, asphaltShadowLevel, fillRing, greenCast, leafOn, shadowHeights, type Footprint } from "../src/vision/analyze.ts";
 
 /** Flat ground with one block: 10 m tall, 10 cells wide, on a 1 m grid. */
 function block(size = 80, tall = 10): SurfaceGrid {
@@ -378,4 +378,12 @@ test("un sedime con due ali di altezza diversa e un cortile diventa due parti, l
   assert.equal(area(tall!.rings[0]!), 600);
   assert.equal(area(tall!.rings[1]!), 36);
   assert.equal(tall!.rings[0]!.length / 2, 4);
+});
+
+test("un'ombra fermata dalla casa di fronte non prova una torre", () => {
+  // Bruges: 28 m di scuro col sole a 68 gradi davano 70 m a una casa di 15.
+  const high = { tan: Math.tan(1.187), altitude: 1.187 };
+  assert.equal(leastHeight(28, high), FLOOR_MOST);
+  // In una via stretta il minimo resta quello di prima, con la pendenza più bassa delle due.
+  assert.ok(Math.abs(leastHeight(8, { tan: 1.4, altitude: Math.PI / 4 }) - 8) < 1e-9);
 });
