@@ -139,6 +139,17 @@ export const PLATES_FOR_GROUND = 3;
 /** Roofs told apart, below which no comparison is worth anything. */
 export const ROOFS_NEEDED = 25;
 const PLATES_FOR_HEIGHTS = 4;
+/** Photographs whose shadows must agree on the metre. */
+const SHADOWS_NEEDED = 3;
+/** As far apart as shadows and storeys may be, in logarithm, when the shadows have only just enough photographs. */
+const APART = 0.2;
+/**
+ * Shadows and storeys err on their own by a tenth each. When they are further apart than that explains and only the fewest
+ * photographs back the shadows, one of the two is wrong and nothing tells which: in Marseille the heights came out 3.5 m off.
+ * With more photographs the shadows have held against the storeys, as in Paris.
+ */
+export const contradicted = (photos: number, shadows: number | null, floors: number | null) =>
+  photos <= SHADOWS_NEEDED && shadows != null && floors != null && Math.abs(Math.log(shadows / floors)) > APART;
 /** Plates disagree by up to a fifth on their own; a sun this far off is another day's. */
 const WRONG_DATE = 1.35;
 const SAME_PHOTO = 0.95;
@@ -1253,7 +1264,7 @@ function compare(input: StereoInput, onStep: (text: string, share: number) => vo
   }, full, twins, onStep);
   const members = new Set(shade.members);
   const photos = new Set(shade.members.map((i) => at[i]!)).size;
-  const agreed = photos >= 3 && photos >= shade.readable / 2;
+  const agreed = photos >= SHADOWS_NEEDED && photos >= shade.readable / 2;
   const fromShadows = agreed ? shade.at / SHADOW_SHORTFALL : null;
   const told = roofs.flatMap((roof, q) => {
     const storeys = input.footprints[roof.index]!.storeys ?? 0;
@@ -1261,6 +1272,7 @@ function compare(input: StereoInput, onStep: (text: string, share: number) => vo
   });
   const fromFloors = told.length >= FLOORS_NEEDED ? quantile(told, 0.5) : null;
   const scale = fromShadows != null && fromFloors != null ? Math.sqrt(fromShadows * fromFloors) : (fromShadows ?? fromFloors);
+  const doubted = contradicted(photos, fromShadows, fromFloors);
   const clear = picks.filter((p) => p.sure).length / picks.length;
   let opening = 0;
   for (let a = 0; a < own.length; a++) for (let b = a + 1; b < own.length; b++) opening = Math.max(opening, Math.hypot(g.lx[a]! - g.lx[b]!, g.ly[a]! - g.ly[b]!));
@@ -1291,7 +1303,7 @@ function compare(input: StereoInput, onStep: (text: string, share: number) => vo
     floorCount: told.length,
     clear,
     // Storeys alone never do: how tall a storey is changes from town to town.
-    sound: enough && fromShadows != null && clear >= CLEAR_NEEDED,
+    sound: enough && fromShadows != null && !doubted && clear >= CLEAR_NEEDED,
     placed: (scale != null || borrowed) && clear >= CLEAR_NEEDED,
     borrowed,
     agree: photos,
@@ -1304,6 +1316,8 @@ function compare(input: StereoInput, onStep: (text: string, share: number) => vo
           ? `Ci sono solo tre fotografie diverse: bastano per rimettere a posto il suolo, non per misurare le altezze.`
         : fromShadows == null
           ? `${shade.readable < 3 ? `Solo ${shade.readable} riprese hanno ombre che finiscono per terra` : "Le ombre delle riprese non sono d'accordo fra loro"}: le proporzioni fra gli edifici sono buone, la misura in metri no.`
-          : null,
+          : doubted
+            ? `Le ombre danno un edificio mediano di ${fromShadows.toFixed(0)} m, i piani sulla mappa di ${fromFloors!.toFixed(0)}, e solo ${photos} fotografie concordano sulle ombre: non si può dire chi sbaglia, e le altezze non sono affidabili.`
+            : null,
   };
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { consensus, fitStep, FOUND_NEEDED, reachOf, likeness, SHADOW_SHORTFALL, stereoHeights, storeysHeight, wholePlate, withStoreys, type StereoInput } from "../src/vision/stereo.ts";
+import { contradicted, consensus, fitStep, FOUND_NEEDED, reachOf, likeness, SHADOW_SHORTFALL, stereoHeights, storeysHeight, wholePlate, withStoreys, type StereoInput } from "../src/vision/stereo.ts";
 import { CELL, footprints, HOUSES, LAT, LON, middle, N, photograph, SHOTS, speckle } from "./town.ts";
 
 let made: ReturnType<typeof stereoHeights> | null = null;
@@ -120,4 +120,13 @@ test("una ripresa cucita da due passaggi si riconosce, e non guasta le altre", (
   assert.ok(found.plates[5]!.found < FOUND_NEEDED, `cucita: ${found.plates[5]!.found.toFixed(2)}`);
   // More than half of its roofs are confirmed all the same: the lower share is enough only where Esri says it is one photograph.
   assert.ok(!wholePlate(found.plates[5]!));
+});
+
+test("ombre e piani in disaccordo: con poche fotografie le altezze si rifiutano, con di più no", () => {
+  // Marsiglia, 3 fotografie; Parigi, 5; Tolosa, 3 ma d'accordo; Nizza, senza piani.
+  assert.equal(contradicted(3, 15.1, 20.2), true);
+  assert.equal(contradicted(3, 20.2, 15.1), true);
+  assert.equal(contradicted(5, 16.5, 21.4), false);
+  assert.equal(contradicted(3, 17.4, 16.3), false);
+  assert.equal(contradicted(3, 20.5, null), false);
 });
