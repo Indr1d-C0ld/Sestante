@@ -825,36 +825,55 @@ Ogni satellite guarda da un lato diverso. Fra due riprese dello stesso posto ogn
 4. **Appoggio sulla mappa.** Uno spostamento e un'inclinazione comuni a tutte le riprese si trovano dai contorni delle sagome, che devono cadere sui bordi in tutte le foto insieme. Su una foto sola non si riusciva.
 5. **Metri.** La scena si illumina col sole di ogni data, e il suolo passa dal buio alla luce dove finiscono le ombre. È una sola incognita per centinaia di edifici, e ogni ripresa dà una risposta indipendente. Dove almeno venti edifici hanno i piani sulla mappa, contano anche quelli: la scala è la media fra ombre e piani, e l'altezza di ognuno di quegli edifici è la media fra le riprese e i suoi piani. Se le due non vanno d'accordo, il margine si allarga.
 
-**Quanto sbaglia.** Riquadri di 600 m nel centro di undici città, giudicati dal laser (altezza mediana del tetto). Parigi, Lione, Anversa e Londra sono servite a costruire il metodo; le altre sette sono state scelte prima di vedere un solo risultato. La scala di ogni città è tarata sulle altre, mai su sé stessa.
+**Quanto sbaglia.** Riquadri di 600 m nel centro di undici città, giudicati dal laser (altezza mediana del tetto). Parigi, Lione, Anversa e Londra sono servite a costruire il metodo; le altre sette sono state scelte prima di vedere un solo risultato. La scala di ogni città è tarata sulle altre, mai su sé stessa. Numeri rifatti il 25 dicembre 2026, con le riprese lette come le legge il programma e gli elenchi delle date completi.
 
 | Centro di | Foto | Tetti netti | Correlazione | Scala trovata / vera | Errore tipico | 80% entro | Tutti alti uguali | Piani | Giudizio del metodo |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Parigi, Bastiglia | 8 | 93% | 0,92 | 1,10 | 2,6 m | 4,3 m | 3,6 m | 1,7 m | affidabile |
-| Lione, Presqu'île | 10 | 99% | 0,89 | 1,09 | 2,2 m | 3,2 m | 1,6 m | 5,6 m | affidabile |
-| Anversa | 4 | 94% | 0,84 | 1,09 | 2,0 m | 3,8 m | 2,3 m | — | affidabile |
-| Londra, City | 6 | 75% | 0,67 | — | — | — | 3,9 m | 5,5 m | rifiutata |
-| Nizza | 7 | 94% | 0,82 | 0,96 | 1,1 m | 2,1 m | 2,6 m | — | affidabile |
-| Rennes | 8 | 96% | 0,73 | 0,96 | 1,8 m | 3,8 m | 2,7 m | 3,9 m | affidabile |
-| Montpellier | 8 | 99% | 0,81 | 0,97 | 1,7 m | 2,9 m | 1,4 m | 2,3 m | affidabile |
-| Nantes | 9 | 96% | 0,81 | 0,88 | 2,4 m | 4,1 m | 2,4 m | 3,4 m | affidabile |
-| Marsiglia | 6 | 91% | 0,65 | — | — | — | 2,3 m | 2,3 m | rifiutata |
-| Bristol | 6 | 71% | 0,89 | 1,04 | 3,2 m | 5,5 m | 4,1 m | 2,1 m | rifiutata |
-| Leeds | 6 | 80% | 0,72 | — | — | — | 2,6 m | 1,7 m | rifiutata |
+| Parigi, Bastiglia | 9 | 97% | 0,92 | 1,11 | 2,3 m | 4,5 m | 3,8 m | 1,8 m | affidabile |
+| Lione, Presqu'île | 10 | 98% | 0,85 | 1,06 | 1,6 m | 2,7 m | 1,8 m | 5,4 m | affidabile |
+| Anversa | 5 | 91% | 0,87 | 1,12 | 2,2 m | 3,8 m | 2,4 m | — | affidabile |
+| Londra | 6 | 93% | 0,88 | 1,07 | 1,7 m | 3,2 m | 2,9 m | 1,9 m | affidabile |
+| Nizza | 9 | 92% | 0,90 | 1,01 | 0,8 m | 1,8 m | 2,7 m | — | affidabile |
+| Rennes | 8 | 97% | 0,73 | 0,96 | 1,9 m | 4,0 m | 2,7 m | 3,8 m | affidabile |
+| Montpellier | 10 | 98% | 0,81 | — | — | — | 1,4 m | 2,1 m | rifiutata |
+| Nantes | 10 | 96% | 0,81 | 0,92 | 2,1 m | 3,6 m | 2,3 m | 3,3 m | affidabile |
+| Marsiglia | 9 | 92% | 0,71 | 0,86 | 3,5 m | 5,8 m | 2,2 m | 2,4 m | affidabile |
+| Bristol | 7 | 82% | 0,85 | 1,02 | 3,0 m | 5,3 m | 4,2 m | 2,3 m | affidabile |
+| Leeds | 6 | 47% | 0,66 | — | — | — | 2,6 m | 2,7 m | rifiutata |
 
-L'errore tipico è quello sotto cui sta metà degli edifici. "Tutti alti uguali" è l'errore di chi desse a ogni edificio l'altezza mediana vera, che nessuno conosce in partenza: dove gli edifici si somigliano è difficile da battere, e infatti a Lione e a Montpellier il metodo fa peggio e a Nantes fa pari. "Piani" è l'errore di piani × 3,2 m sugli edifici che li hanno sulla mappa: a Parigi e a Bristol restano migliori, a Lione, Rennes, Montpellier e Nantes no. Dove il metodo si dichiara affidabile l'errore tipico va da 1,1 a 2,6 m, la scala sbaglia dell'8% e il margine scritto sulla scheda dell'edificio (almeno 2 m più il 12% dell'altezza) contiene in media l'87% delle altezze vere. Le soglie e il modo di unire ombre e piani sono stati però fissati dopo aver visto tutte e undici le città: su una nuova l'errore può essere maggiore.
+L'errore tipico è quello sotto cui sta metà degli edifici. "Tutti alti uguali" è l'errore di chi desse a ogni edificio l'altezza mediana vera, che nessuno conosce in partenza: dove gli edifici si somigliano è difficile da battere. "Piani" è l'errore di piani × 3,2 m sugli edifici che li hanno sulla mappa: a Parigi, Bristol e Marsiglia restano migliori, a Lione, Londra, Rennes e Nantes no. Dove il metodo si dichiara affidabile l'errore tipico va da 0,8 a 3,5 m, la scala sbaglia dell'8% e il margine scritto sulla scheda dell'edificio (almeno 2 m più il 12% dell'altezza) contiene in media l'81% delle altezze vere.
+
+**In città mai usate per tarare la scala.** Le stesse regole, con la scala così come sta nel programma, in altri dodici centri. In sette il metodo si dichiara affidabile: l'errore tipico va da 1,1 a 2,4 m, la scala sbaglia del 7% e il margine contiene in media l'80% delle altezze vere.
+
+| Centro di | Foto | Tetti netti | Correlazione | Scala trovata / vera | Errore tipico | 80% entro | Tutti alti uguali | Piani |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Tolosa | 9 | 98% | 0,57 | 1,11 | 2,0 m | 4,5 m | 2,2 m | 2,6 m |
+| Bordeaux | 10 | 95% | 0,72 | 0,96 | 2,2 m | 4,7 m | 2,1 m | 3,0 m |
+| Strasburgo | 9 | 99% | 0,76 | 1,02 | 1,6 m | 3,5 m | 2,9 m | 2,8 m |
+| Lilla | 8 | 93% | 0,76 | 1,06 | 1,9 m | 3,6 m | 2,5 m | 2,4 m |
+| Grenoble | 9 | 93% | 0,91 | 0,99 | 1,1 m | 2,6 m | 3,1 m | 4,2 m |
+| Gand | 5 | 92% | 0,82 | 1,15 | 2,1 m | 4,2 m | 2,6 m | 1,9 m |
+| Sheffield | 6 | 87% | 0,82 | 1,00 | 2,4 m | 4,4 m | 3,0 m | 3,5 m |
+
+Negli altri cinque (Amsterdam, Basilea, Birmingham, Ginevra, Manchester) le altezze sono rifiutate.
+
+**Cosa è cambiato rispetto ai numeri pubblicati prima.** In quasi tutte le città le riprese a confronto sono di più, perché gli elenchi delle date ora sono completi. Inoltre foto ed edifici sono quelli letti dal programma, mentre prima erano preparati a parte: a Londra e a Leeds, dove le riprese sono sei come prima, la differenza viene da lì. I giudizi si spostano in due direzioni:
+- **Londra e Bristol** erano rifiutate e ora passano, con 1,7 e 3,0 m;
+- **Marsiglia era rifiutata e ora passa, ma non dovrebbe:** sbaglia di 3,5 m, più dei soli piani della mappa. Tre riprese su nove concordano sulle ombre, il minimo richiesto, e il metodo non se ne accorge;
+- **Montpellier** andava bene con otto riprese e con dieci è rifiutata, perché le ombre non concordano più.
 
 **Nel programma vero**, sugli edifici che cambiano altezza e misurando dal suolo al colmo: a Lione l'errore tipico passa da 6,3 a 1,3 m (384 edifici), a Parigi da 1,6 a 2,3 m (287). A Parigi quindi **peggiora**: i piani della mappa erano già buoni, e senza un laser il programma non può accorgersene. Un pulsante rimette le altezze di prima.
 
-**Quando si rifiuta.** Il metodo giudica sé stesso senza il laser, e in quattro città su undici non lascia applicare le altezze (il suolo può andare al suo posto lo stesso):
-- **meno dell'80% di tetti netti** (Londra, Bristol): torri a gradoni, o riprese prese tutte dallo stesso lato. Con quattro riprese di Parigi quasi parallele i tetti netti erano il 39% e l'errore 10 m;
-- **meno di tre riprese d'accordo sulle ombre** (Londra, Marsiglia, Leeds). I piani da soli non bastano a dare i metri.
+**Quando si rifiuta.** Il metodo giudica sé stesso senza il laser, e in sette città su ventitré non lascia applicare le altezze (il suolo può andare al suo posto lo stesso):
+- **meno dell'80% di tetti netti** (Leeds, Manchester, Basilea): edifici a gradoni, o riprese prese tutte dallo stesso lato. Con quattro riprese di Parigi quasi parallele i tetti netti erano il 39% e l'errore 10 m;
+- **riprese che non concordano sulle ombre** (Montpellier, Amsterdam, Birmingham, Ginevra). I piani da soli non bastano a dare i metri.
 
 **Foto doppie e date sbagliate.** L'archivio pubblica a volte la stessa fotografia con due date. Ad Anversa quella del 28 giugno 2018 è la stessa del 15 settembre 2016, a Nizza quella del 10 agosto 2018 è la stessa del 27 agosto 2015. Le ombre dicono quale data è vera: ad Anversa, col sole di fine giugno, gli edifici dovrebbero essere alti 1,8 volte tanto. La scheda lo segnala.
 
 **L'inclinazione senza rilievo.** Lo stesso calcolo dà l'inclinazione assoluta di ogni ripresa. Nella città sintetica dei test torna entro 0,08 metri per metro. Insieme trova di quanto il suolo della foto è spostato rispetto alla mappa: è quello che serve per rimetterlo al suo posto.
 
 Cosa è stato provato e scartato, o sbagliato:
-- **La prima taratura delle ombre era illusoria.** Su Parigi, Lione e Anversa bastava dividere per 0,92, e la scala tornava entro il 3%. Nelle città mai viste la scala veniva bassa dell'11–22%. Ora il fattore è 0,83, misurato su otto città, con un errore di circa il 10% che la scheda dichiara.
+- **La prima taratura delle ombre era illusoria.** Su Parigi, Lione e Anversa bastava dividere per 0,92, e la scala tornava entro il 3%. Nelle città mai viste la scala veniva bassa dell'11–22%. Ora il fattore è 0,83, misurato su otto città, con un errore di circa il 10% che la scheda dichiara. Rifatto il conto su nove con gli elenchi completi verrebbe 0,80, e quello dei piani 0,86 invece di 0,84: la media fra i due cambia dell'1%, e nel programma sono rimasti quelli di prima.
 - **Perché le ombre danno una misura bassa.** In una città sintetica fatta di blocchi il fattore è 1,01: la geometria è giusta. Mettendo la superficie vera del laser al posto dei blocchi, in sei città sale a 0,90–0,99. L'ombra la gettano gronde e ali basse, non il centro del tetto, e il resto si perde negli errori delle singole altezze.
 - **Tre spiegazioni smentite:** i cortili (usando solo il suolo lungo le strade non cambia nulla), gli edifici non misurati, i punti che più edifici possono ombreggiare.
 - **"Ombre e piani sbagliano sempre per difetto, quindi vale la maggiore."** Sembrava vero su quattro città. Su otto la media delle due regge meglio.
@@ -892,15 +911,17 @@ Lo scarto viene da due strade: dal confronto fra le riprese (scheda **Ombre e pa
 
 **La stessa ripresa dà ora sempre la stessa misura.** Le tessere della foto si disegnavano nell'ordine in cui arrivavano dalla rete, e lungo i loro bordi i pixel cambiavano di poco a ogni apertura. A Manchester bastava a far variare fra il 48 e il 59% i tetti ritrovati di una ripresa, attorno alla soglia del 50%. Ora l'ordine è fisso, e due misure di seguito danno gli stessi numeri.
 
+Le tabelle qui sotto sono state rifatte il 25 dicembre 2026, dopo questa correzione. In diciotto città su ventuno ogni ripresa ha dato gli stessi numeri di prima. Nelle altre tre (Amsterdam, Parigi e Grenoble) è cambiato qualcosa perché Esri ha dato la data di una ripresa in più.
+
 Distanza a terra fra foto e mappa in sette città (Parigi, Lione, Anversa, Nizza, Rennes, Montpellier, Nantes), giudicata col laser:
 
 | Riprese | Quante | Mappa sui tetti: tipica, 80%, peggiore | Allineate con la parallasse |
 | --- | --- | --- | --- |
-| Con una sola geometria | 41 | 3,3 m, 5,2 m, 10,5 m | 1,7 m, 2,1 m, 3,7 m |
-| di cui quelle dove il laser è più sicuro | 24 | 2,6 m, 4,9 m, 10,5 m | 1,7 m, 2,1 m, 3,7 m |
-| Senza una geometria sola | 15 | 3,6 m, 5,5 m, 8,2 m | non si allineano intere; due sono cucite, e si allineano per parti |
+| Allineate | 56 | 4,9 m, 6,6 m, 12,8 m | 1,5 m, 2,0 m, 8,9 m |
+| di cui quelle dove il laser è più sicuro | 41 | 4,8 m, 6,1 m, 12,8 m | 1,3 m, 1,9 m, 4,6 m |
+| Lasciate sui tetti | 4 | 3,2 m, 4,9 m, 6,1 m | — |
 
-I tetti restano a circa un metro, come prima. Anche il laser qui sbaglia: fra due metà dello stesso riquadro la sua risposta cambia di circa 1 m, quindi 1,7 m è vicino a quanto si può verificare.
+I tetti restano a circa un metro, come prima. Anche il laser qui sbaglia: fra due metà dello stesso riquadro la sua risposta cambia di circa 1 m, quindi 1,5 m è vicino a quanto si può verificare.
 
 **In più città.** Fino alla 2.6.2 in molti posti l'allineamento non si poteva nemmeno chiedere, e altrove lasciava fuori riprese buone. I motivi erano tre, e nessuno stava nella geometria:
 - **mancavano le date.** Per ogni scatto dell'archivio il programma chiede a Esri quando è stato fatto. Se Esri non rispondeva, l'elenco incompleto restava in cache per trenta giorni, e senza data uno scatto non si confronta. Ad Anversa ne mancavano 10 su 13, a Parigi 8 su 11. Ora le date mancanti si richiedono, con meno domande alla volta: in venticinque centri ne restano una o due dove prima erano fino a dieci. Gli elenchi già salvati si completano da soli alla prima apertura;
@@ -911,17 +932,17 @@ I tetti restano a circa un metro, come prima. Anche il laser qui sbaglia: fra du
 
 *Tolosa, piazza del Campidoglio, WorldView-2, 30 maggio 2025. Nel programma lo scarto a terra passa da 8,1 a 1,8 m, misurato col laser.*
 
-Di venticinque centri europei con un rilievo laser, ventuno hanno almeno tre riprese datate. In diciotto il suolo si allinea, 121 riprese su 146; con le regole di prima, a parità di elenco, sarebbero stati quindici, con 95 riprese. Distanza a terra giudicata dal laser, sulle riprese fatte di una sola fotografia:
+Di venticinque centri europei con un rilievo laser, ventuno hanno almeno tre riprese datate. In diciotto il suolo si allinea, 123 riprese su 149; con le regole di prima, a parità di elenco, sarebbero stati quindici, con 96 riprese. Distanza a terra giudicata dal laser, sulle riprese fatte di una sola fotografia:
 
 | Riprese allineate | Quante | Mappa sui tetti: tipica, 80%, peggiore | A terra: tipica, 80%, peggiore | Migliorano | Tetti, tipica |
 | --- | --- | --- | --- | --- | --- |
-| Dodici città usate per scegliere le regole, e Parigi | 88 | 4,2 m, 6,5 m, 11,2 m | 1,4 m, 2,3 m, 8,9 m | 81 | 1,1 m |
-| Città mai usate (Amsterdam, Birmingham, Gand, Ginevra, Grenoble, Sheffield) | 27 | 5,7 m, 7,6 m, 12,0 m | 1,7 m, 2,7 m, 3,8 m | 25 | 1,5 m |
-| Tutte, solo dove il laser è più sicuro | 80 | 4,1 m, 5,9 m, 12,0 m | 1,3 m, 1,8 m, 4,6 m | 76 | 1,1 m |
+| Dodici città usate per scegliere le regole, e Parigi | 89 | 4,3 m, 6,5 m, 11,2 m | 1,3 m, 2,3 m, 8,9 m | 82 | 1,1 m |
+| Città mai usate (Amsterdam, Birmingham, Gand, Ginevra, Grenoble, Sheffield) | 28 | 5,8 m, 7,5 m, 11,9 m | 1,8 m, 2,8 m, 4,8 m | 26 | 1,6 m |
+| Tutte, solo dove il laser è più sicuro | 82 | 4,2 m, 6,0 m, 11,9 m | 1,3 m, 1,8 m, 4,6 m | 78 | 1,1 m |
 
 Il caso peggiore è una ripresa di Lione del 2 maggio 2022: 8,9 m a terra, contro circa 4 sui tetti. Lì anche il laser è incerto, e fra due metà del riquadro la sua risposta cambia di 3,6 m. Leeds, Manchester e Basilea restano rifiutate: troppi tetti senza un'altezza netta.
 
-**Quali riprese si possono allineare.** Ogni ripresa viene messa alla prova: si cerca ogni tetto dove la sua geometria lo prevede, come lo mostrano le altre. Prima serviva ritrovarne il 70%, una soglia scelta su sette città. Ora, se Esri conferma che la ripresa è una fotografia sola, basta il 50%: fra il 50 e il 70% cadono 17 riprese, e in 15 il suolo va più vicino al vero (1,9 m contro 5,9), comprese tutte e sei quelle delle città mai usate. Il 70% resta dove la ripresa è cucita o Esri non ha risposto, perché nei test un mosaico dalle cuciture ignote arriva al 57%. Sotto la soglia la ripresa resta appoggiata ai tetti, com'era, e la scheda la chiama «incerta». Anche fra queste molte migliorerebbero, ma non tutte: a Rennes una ripresa al 46% finirebbe coi tetti fuori posto di 7 m.
+**Quali riprese si possono allineare.** Ogni ripresa viene messa alla prova: si cerca ogni tetto dove la sua geometria lo prevede, come lo mostrano le altre. Prima serviva ritrovarne il 70%, una soglia scelta su sette città. Ora, se Esri conferma che la ripresa è una fotografia sola, basta il 50%: fra il 50 e il 70% cadono 18 riprese, e in 16 il suolo va più vicino al vero (2,1 m contro 5,9), comprese tutte e sette quelle delle città mai usate. Il 70% resta dove la ripresa è cucita o Esri non ha risposto, perché nei test un mosaico dalle cuciture ignote arriva al 57%. Sotto la soglia la ripresa resta appoggiata ai tetti, com'era, e la scheda la chiama «incerta». Anche fra queste molte migliorerebbero, ma non tutte: a Rennes una ripresa al 46% finirebbe coi tetti fuori posto di 7 m.
 
 **Le riprese cucite da più fotografie.** La ripresa di Parigi del 25 marzo 2025, presentata come uno scatto solo, sono due: a est della Bastiglia la fotografia è del 10 maggio, di un altro satellite, inclinata da un'altra parte. Esri conserva il contorno di ogni fotografia, e il programma ora glielo chiede. In quattordici città, su riquadri di 600 m, 8 riprese su 97 sono cucite, in sei città diverse. Prima il programma chiedeva la data solo nel punto centrale e la dava a tutto il riquadro.
 
@@ -937,18 +958,18 @@ Se i tetti confermano ogni parte, ognuna è trattata come una ripresa a sé:
 
 In alto a sinistra la data è quella della fotografia sotto i tuoi piedi, anche senza allineare: attraversando la cucitura cambia. Le note del registro scrivono quella.
 
-A Parigi due riprese su otto sono cucite. Scarto a terra di ogni parte, giudicato col laser:
+A Parigi due riprese su nove sono cucite. Scarto a terra di ogni parte, giudicato col laser; quello con la mappa sui tetti è l'inclinazione per l'altezza mediana, come nelle tabelle sopra:
 
 | Fotografia | Tetti ritrovati | Mappa sui tetti | Allineata per parti |
 | --- | --- | --- | --- |
-| 25 marzo 2025, ovest | 100% | 3,5 m | 0,6 m |
-| 10 maggio 2025, est | 85% | 2,0 m | 2,3 m |
-| 15 settembre 2024 | 97% | 2,5 m | 0,8 m |
-| 5 ottobre 2024 | 95% | 4,6 m | 0,5 m |
+| 25 marzo 2025, ovest | 89% | 6,4 m | 0,8 m |
+| 10 maggio 2025, est | 83% | 9,0 m | 1,5 m |
+| 15 settembre 2024 | 92% | 2,2 m | 0,3 m |
+| 5 ottobre 2024 | 85% | 3,4 m | 1,5 m |
 
-Fuori da Parigi si allinea per parti una ripresa di Bristol (13 giugno 2021 e 23 aprile 2020). A Ginevra, Lilla e Strasburgo si allineano altre tre riprese cucite, dove però la seconda fotografia occupa meno del 15% del riquadro e segue la prima. Non sono nelle tabelle, perché il laser giudica la ripresa intera e non ogni sua parte.
+Fuori da Parigi si allinea per parti una ripresa di Bristol (13 giugno 2021 e 23 aprile 2020). Lì il laser dà 2,4 m sulla prima parte e **8,2 m sulla seconda**, contro 4,4 con la mappa sui tetti: su quella l'allineamento sembra peggiorare le cose, anche se il laser è incerto (fra due metà la risposta cambia di 2,2 m). A Ginevra, Lilla e Strasburgo si allineano altre tre riprese cucite, dove però la seconda fotografia occupa meno del 15% del riquadro e segue la prima. Non sono nelle tabelle, perché il laser giudica la ripresa intera e non ogni sua parte.
 
-Sulla seconda di Parigi il guadagno non è dimostrato: lì la risposta del laser cambia di 1,8 m secondo i bordi che si usano. Prima di dividerle, le due riprese ritrovavano il 45 e il 59% dei tetti. I numeri vengono dal conto di prova; nel programma le quattro parti ne ritrovano dall'85 al 100%, e gli scarti misurati differiscono al massimo di mezzo metro.
+Sulla seconda di Parigi il guadagno resta incerto: in una prova precedente, misurando dove il programma appoggiava davvero la mappa, lo scarto era di 2,0 m e non di 9. Prima di dividerle, le due riprese ritrovavano il 45 e il 59% dei tetti.
 
 Cosa non funziona, o non cambia:
 - **Le altezze non migliorano.** A Parigi l'errore tipico scende da 2,4 a 1,8 m in un conto di prova su riprese preparate a parte, ma nel programma sale da 2,1 a 2,3 m (280 edifici). Le proporzioni fra gli edifici sono le stesse (1,4 m di errore in entrambi i casi, con la scala vera): cambia solo la scala comune, che è incerta del 10%. Dividere serve a mettere a posto il suolo e i tetti, non a misurare meglio.
@@ -958,7 +979,7 @@ Cosa non funziona, o non cambia:
 
 Nel programma vero:
 - **Lione**, ripresa del 9 agosto 2025: il suolo passa da 2,6 a 2,2 m dalla mappa con la parallasse. È un guadagno piccolo, perché quella ripresa è poco inclinata; col laser si arriva entro la sua precisione. L'accordo di ombre e chiome col laser resta uguale (ombre da 0,59 a 0,58, chiome da 0,47 a 0,49), e gli alberi che cadono su qualcosa di alto scendono dal 65 al 61%.
-- **Parigi**, ripresa del 25 marzo 2025: 390 edifici su 701 seguono la fotografia del 10 maggio, gli altri quella del 25 marzo. Si allineano sette riprese su otto, due delle quali per parti; quella del 2018 ritrova il 64% dei tetti e resta com'era.
+- **Parigi**, ripresa del 25 marzo 2025: 390 edifici su 701 seguono la fotografia del 10 maggio, gli altri quella del 25 marzo. Con la soglia di allora si allineavano sette riprese su otto, due delle quali per parti; quella del 2018 ritrovava il 64% dei tetti e restava com'era. Con quella di oggi si allineano tutte e nove.
 
 Lungo la strada è emerso un difetto delle ombre tolte dalla foto: i vuoti scuri dentro un'ombra passavano per suolo al sole e spargevano macchie scure sulla via. Ora contano come ombra. A Lione l'accordo delle ombre col laser sale da 0,56 a 0,59, a Parigi resta 0,56. Nel viaggio nel tempo, premere **Scorri** dall'inizio poteva svuotare la schermata: è corretto.
 
@@ -1094,7 +1115,7 @@ Tecnologie: Node con TypeScript nativo e `node:sqlite` sul server; React 19, Map
 - Dove SRTM ha già registrato una struttura massiccia, come le piramidi di Giza, il rilievo e l'edificio mappato si sovrappongono.
 - Le altezze lette dalle ombre risentono dell'inclinazione del satellite e di ciò su cui cade l'ombra: sono stime, e la scheda ne riporta l'attendibilità. Misurano il livello della gronda, non il colmo. Dove asfalto al sole e in ombra non si distinguono, come nel riquadro di Parigi, lo scarto tipico supera i 7 m: la lastra viene segnalata e quelle letture non decidono l'altezza dell'edificio.
 - Lo spostamento della mappa rispetto al rilievo si corregge solo se è comune a tutto il riquadro: una sagoma sbagliata per conto suo resta letta dove sta. Gli edifici larghi due o tre metri possono prendere l'altezza del muro accanto.
-- Ombre e parallasse vuole almeno quattro fotografie satellitari diverse per le altezze e tre per il suolo: fra venticinque centri con un rilievo laser, venti ne avevano quattro e ventuno tre. Non legge i tetti sotto i 90 m² né quelli a meno di 21 m dal bordo del riquadro, dà un'altezza sola per sagoma, e la sua scala porta un errore di circa il 10% comune a tutti gli edifici. Dove le torri a gradoni sono molte, come nella City di Londra, si rifiuta.
+- Ombre e parallasse vuole almeno quattro fotografie satellitari diverse per le altezze e tre per il suolo: fra venticinque centri con un rilievo laser, venti ne avevano quattro e ventuno tre. Non legge i tetti sotto i 90 m² né quelli a meno di 21 m dal bordo del riquadro, dà un'altezza sola per sagoma, e la sua scala porta un errore di circa il 10% comune a tutti gli edifici. Dove gli edifici a gradoni sono molti, come a Leeds, si rifiuta. Il giudizio che dà di sé può però sbagliare: a Marsiglia accetta altezze fuori di 3,5 m.
 - L'allineamento a terra vuole una ripresa con una sola geometria, o cucita da fotografie che i tetti confermano una per una. Le altre restano appoggiate ai tetti, col suolo qualche metro fuori posto. Va chiesto dal Laboratorio: non parte da solo all'apertura. La misura legge un quadrato di al massimo 800 m di lato attorno a te: se fuori da lì il riquadro mostra un'altra fotografia, la ripresa non si allinea. I contorni e le date vengono da Esri, che a volte risponde in un minuto o non risponde: senza contorni la ripresa conta come una sola ma le si chiede di più, senza data non si confronta, e la scheda dice l'una e l'altra cosa. Il laser non allinea le riprese cucite.
 - La datazione degli edifici può sbagliare con alberi e cantieri, e sul Colosseo non esiste una verità di confronto: ogni voce riporta la certezza e va controllata a occhio. Gli scatti con la sola data di pubblicazione non contribuiscono.
 - Il banco delle ombre si confonde dove altri edifici o alberi proiettano ombra sulla stessa zona.
