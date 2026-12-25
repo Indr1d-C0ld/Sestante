@@ -94,6 +94,7 @@ export class GpuView {
   private csm: Any = null;
   /** The browser has taken the graphics card away: nothing will be drawn any more. */
   onLost: ((message: string) => void) | null = null;
+  private gone = false;
   readonly report: GpuReport = { backend: "in avvio", reason: null, ported: [], missing: [], hidden: [] };
   private size = { w: 2, h: 2 };
   private cloudBase = 0;
@@ -118,9 +119,14 @@ export class GpuView {
         this.onLost?.(String(info?.message ?? ""));
       };
       const backend = (renderer as Any).backend;
+      // Out of memory without losing the card: something of the world is missing from then on, and no message says so.
+      backend?.device?.addEventListener("uncapturederror", (event: Any) => {
+        if (!this.gone && event.error?.constructor?.name === "GPUOutOfMemoryError") this.onLost?.(String(event.error.message || "memory"));
+      });
       this.report.backend = backend?.isWebGPUBackend ? "WebGPU" : "WebGL2";
       this.report.reason = this.report.backend === "WebGL2" ? (reason ?? "WebGPU non avviato") : null;
       this.renderer = renderer;
+      if (this.gone) return this.dispose();
       renderer.setPixelRatio(1);
       renderer.setSize(this.size.w, this.size.h, false);
       this.post = new GpuPost(renderer, this.scene, this.camera, this.sky);
@@ -495,8 +501,12 @@ export class GpuView {
   }
 
   dispose() {
+    this.gone = true;
     this.sky.dispose();
+    // three lets the device go only some turns later, and a page being left has no more turns.
+    const device = (this.renderer as Any)?.backend?.device;
     this.renderer?.dispose();
+    device?.destroy();
   }
 }
 

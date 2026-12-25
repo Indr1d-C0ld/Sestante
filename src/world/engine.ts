@@ -825,6 +825,7 @@ export class Engine {
   private onContextLost = () => this.lose("");
 
   dispose() {
+    if (this.disposed) return;
     this.disposed = true;
     this.canvas.removeEventListener("webglcontextlost", this.onContextLost);
     this.stop();

@@ -309,8 +309,17 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
       console.error(e);
       if (live) setError(e.message);
     });
+    // Leaving by a new address, as every reload of the world does, unmounts nothing: the browser then keeps the graphics
+    // memory of the old page for a while, and Firefox had none left at the third world in a row.
+    const leave = () => engine?.dispose();
+    // Back from the browser's own cache the page would be there without its world.
+    const back = (e: PageTransitionEvent) => e.persisted && location.reload();
+    window.addEventListener("pagehide", leave);
+    window.addEventListener("pageshow", back);
     return () => {
       live = false;
+      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("pageshow", back);
       window.clearTimeout(saveTimer.current);
       engine?.dispose();
       engineRef.current = null;
@@ -1445,6 +1454,21 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
               <button className="btn primary" onClick={() => location.reload()}>
                 Riapri il campo
               </button>
+              {engine.gpu?.report.backend === "WebGPU" && (
+                <>
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      const url = new URL(location.href);
+                      url.searchParams.set("motore", "webgl2");
+                      location.href = url.href;
+                    }}
+                  >
+                    Riapri con il motore WebGL2
+                  </button>
+                  <p className="small">Dopo più mondi aperti di fila Firefox può tenere occupata la memoria di quelli già chiusi: riavviarlo la libera.</p>
+                </>
+              )}
             </div>
           )}
           {!snap.locked && lost === null && !panel && !engine.freeCursor && (
