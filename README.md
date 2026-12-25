@@ -72,7 +72,7 @@ Poi apri http://localhost:4173. Su Linux a 64 bit `npm ci` scarica da NuGet anch
 ONNXRUNTIME_NODE_INSTALL=skip npm ci
 ```
 
-L'installazione da zero, con la cache di npm vuota e senza quelle librerie, è stata provata il 23 dicembre 2026 su Node 26: 97 pacchetti, poi test, build e avvio con entrambi i motori. Quella prova non registrò se il motore WebGPU disegnasse davvero con WebGPU: nello stesso Chromium senza finestra, ricontrollato poche ore dopo, la tela WebGPU restava vuota e il motore ripiegava su WebGL2, quindi va considerata fatta così. Con WebGPU vero la 2.6.2 è stata aperta a parte, in Firefox ESR 153, a Manchester e a Lione.
+L'installazione da zero, con la cache di npm vuota e senza quelle librerie, è stata provata il 23 dicembre 2026 su Node 26: 97 pacchetti, poi test, build e avvio con entrambi i motori. Quella prova non registrò se il motore WebGPU disegnasse davvero con WebGPU: nello stesso Chromium senza finestra, ricontrollato poche ore dopo, la tela WebGPU restava vuota e il motore ripiegava su WebGL2, quindi va considerata fatta così. Con WebGPU vero, in Firefox ESR 153, sono state aperte a parte la 2.6.2, a Manchester e a Lione, e la 2.7.0, a Utrecht, Amsterdam e Tolosa: lì le riprese sono state anche allineate a terra dai pulsanti.
 
 Senza chiavi funziona già tutto ciò che usa fonti libere: la sezione [Chiavi personali](#chiavi-personali) dice cosa si aggiunge con quelle gratuite.
 
