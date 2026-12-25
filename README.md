@@ -80,7 +80,7 @@ Senza chiavi funziona già tutto ciò che usa fonti libere: la sezione [Chiavi p
 | --- | --- |
 | `npm start` | Server di produzione sulla porta 4173, con la build in `dist/` |
 | `npm run dev` | Sviluppo con Vite e ricarica a caldo (usa anche la porta successiva) |
-| `npm test` | I 200 test, su scene sintetiche di cui si conosce la verità |
+| `npm test` | I 214 test, su scene sintetiche di cui si conosce la verità |
 | `npm run typecheck` | Controllo dei tipi |
 
 Variabili d'ambiente: `PORT` per la porta, `SESTANTE_DATA` per la cartella dei dati (predefinita `data/` nel progetto). Il server ascolta solo su `127.0.0.1`.
@@ -101,12 +101,12 @@ Il campo ha due motori. La scelta predefinita è **Automatico**: il motore WebGP
 
 - **Cielo.** Diffusione atmosferica fisica, nuvole volumetriche fra 1.500 e 2.900 m, stelle, luna e chiarore notturno. Lo stesso cielo illumina la scena e si riflette in vetri, acqua e pozzanghere.
 - **Facciate in rilievo.** Finestre incassate nel muro con spallette, davanzali, telai e stanze dietro il vetro, persiane, ringhiere, portoni, negozi al piano terra, cornici marcapiano; poi facciate continue in vetro, capannoni grecati e pietra ad archi profondi. Il rilievo è calcolato nello shader, senza triangoli in più. Ogni lato di un edificio contiene un numero intero di campate.
-- **Suolo e strade.** Asfalto, lastre, terra e prato da vicino; corsie, strisce pedonali e marciapiedi entro circa 110 m.
+- **Suolo e strade.** Dieci fondi da vicino, scelti dai dati di OpenStreetMap: asfalto, lastre, terra, prato, cubetti di pietra, ciottoli, cemento, ghiaia, masselli, legno (vedi [Pavimentazioni](#pavimentazioni)); corsie, strisce pedonali e marciapiedi entro circa 110 m.
 - **Vegetazione.** Chiome fatte di rami con foglie che ondeggiano, e chiome lontane con la stessa sagoma di quelle vicine.
 - **Luce e immagine.** Ombre a cascata, occlusione ambientale (GTAO), foschia che si scalda verso il sole, raggi di luce, antialiasing temporale, nitidezza, bagliore, adattamento dell'occhio. In **Regola** si scelgono la curva tonale (AgX, ACES, neutra) e la resa: naturale, vivida, cinema o analitica.
 - **Tempo e ricerca.** Pioggia, pozzanghere, neve, ombre delle nuvole; colori della provenienza, foto proiettata, allagamento, falso colore.
 
-**Cosa è inventato.** Dal satellite una facciata non si vede. Finestre, persiane, balconi, negozi, portoni, tegole, disegno delle chiome e grana del suolo sono invenzioni plausibili, uguali a ogni visita ma non osservate. Lo sono anche corsie, strisce e marciapiedi, a meno che i tag di OSM non li dichiarino. Restano fuori dalle misure, e la vista della provenienza (nel laboratorio) copre facciate e tegole con il colore della fonte dell'altezza. Lastre e marciapiedi presunti compaiono solo dove la densità di edifici è quella di un abitato.
+**Cosa è inventato.** Dal satellite una facciata non si vede. Finestre, persiane, balconi, negozi, portoni, tegole, disegno delle chiome e grana del suolo sono invenzioni plausibili, uguali a ogni visita ma non osservate. Lo sono anche corsie, strisce e marciapiedi, a meno che i tag di OSM non li dichiarino. Restano fuori dalle misure, e la vista della provenienza (nel laboratorio) copre facciate e tegole con il colore della fonte dell'altezza. Il tipo di fondo stradale viene invece dalla mappa, dove lo dice: il disegno delle pietre resta inventato. Lastre e marciapiedi presunti compaiono solo dove la densità di edifici è quella di un abitato.
 
 **Errori trovati rifacendo la grafica**, corretti in entrambi i motori dove riguardavano entrambi:
 
@@ -524,7 +524,7 @@ Ogni numero dichiara la sua fonte. La scheda di un edificio dice se l'altezza è
 | Cosa | Da dove |
 | --- | --- |
 | Colore del suolo e dei tetti | La lastra stessa, con le ombre incise rimosse per lasciar posto a quelle vere. Dove gli edifici noti devono gettare ombra con quel sole, basta che il suolo sia scuro rispetto a quello al sole: così si riconoscono anche le ombre più larghe dei loro dintorni |
-| Grana del suolo da vicino | Inventata, e dichiarata tale: entro 70 m asfalto sulle strade, lastre sul resto del suolo duro, terra, fondo erboso. La classe viene dalla lastra, la grana no. Sotto i piedi il colore della lastra è ammorbidito, perché un pixel di 30 cm a un metro di distanza è una macchia. Il cursore "Dettaglio ravvicinato del suolo" a zero restituisce la lastra nuda |
+| Grana del suolo da vicino | Entro 70 m. Su strade, marciapiedi, sentieri e piazze il tipo di fondo viene da OpenStreetMap, o dalle vie vicine dove la mappa tace (vedi [Pavimentazioni](#pavimentazioni)); altrove la classe viene dalla lastra: lastre sul suolo duro, terra, fondo erboso. Il disegno di pietre e fughe è sempre inventato. Sotto i piedi il colore della lastra è ammorbidito, perché un pixel di 30 cm a un metro di distanza è una macchia. Il cursore "Dettaglio ravvicinato del suolo" a zero restituisce la lastra nuda |
 | Facciate, tegole, corsie, marciapiedi | Inventati o presunti, e dichiarati tali. Il genere di facciata segue il tipo di edificio della mappa, corsie e strisce il tipo di strada; aperture, negozi e balconi sono scelti in modo stabile per ogni edificio, senza guardare se lì c'è davvero un negozio. Vedi [Motore WebGPU](#motore-webgpu) |
 | Rilievo | Terrarium (SRTM e altri), Copernicus GLO-30 o NASADEM, a scelta nelle impostazioni; lisciato di più dove è costruito, perché entrambi misurano anche i tetti |
 | Edifici | OSM: sagome, cortili, parti, forme del tetto, materiali. Co-registrati sulla lastra |
@@ -532,11 +532,11 @@ Ogni numero dichiara la sua fonte. La scheda di un edificio dice se l'altezza è
 | Vegetazione e ombre su lastre con dominante | Il verde in eccesso di strade e tetti mappati è la dominante della lastra e viene tolto prima di classificare. Sull'asfalto mappato decide la sua soglia, se sole e ombra formano due popolazioni; altrimenti la lastra è segnalata come "a ombre deboli" |
 | Altezze mancanti | Lunghezza dell'ombra × tangente del sole, tarata sugli edifici di altezza nota. Un'ombra fermata dal palazzo di fronte dà solo un'altezza minima, indicata come tale nella scheda dell'edificio. Con tutte le riprese lette: mediana pesata fra più date, con margine d'errore. Con almeno quattro riprese satellitari, il confronto fra loro misura quasi tutti i tetti insieme (vedi [Ombre e parallasse](#ombre-e-parallasse)). Un'altezza scritta sulla mappa non viene mai sovrascritta |
 | Alberi, quali tenere | Una chioma sotto i 2 m di raggio è tenuta solo se la rete FLAIR vi vede un albero o se la mappa ne mette uno. Il rilievo laser ha mostrato che più della metà degli alberi letti dalla ripresa stava su prati, siepi od ombre, e due su tre di quelli piccoli: togliendoli gli alberi calano del 18–55% secondo il riquadro, la copertura delle chiome vere cambia di non più di tre punti, e la quota di alberi su qualcosa più alto di 3 m sale (Amsterdam dal 46 al 67%, Parigi dal 44 al 49%, Londra dal 49 al 52%, Zurigo dal 34 al 43%). Il banco di prova riporta questa quota |
-| Alberi, altezza | Dove c'è un rilievo laser, il pulsante **Edifici e alberi dal laser** dà a ogni albero il punto più alto che il laser vede sotto la parte interna della sua chioma, lontano dagli edifici. Un albero letto dalla ripresa dove il laser non vede nulla sopra i 3 m viene tolto; gli alberi della mappa restano. Su sei riquadri ne sono stati tolti da 0 a 417, e l'altezza mediana è passata per esempio da 7,7 a 10,8 m a Zurigo. Senza rilievo l'altezza del singolo albero resta poco attendibile: letta dalla ripresa ha correlazione da 0 a 0,4 col laser, e la scheda dell'albero lo dice. Il rilievo ha una data sua: un albero piantato o tagliato dopo non torna |
+| Alberi, altezza | Dove c'è un rilievo laser, il pulsante **Edifici e alberi dal laser** dà a ogni albero il punto più alto che il laser vede sotto la parte interna della sua chioma, lontano dagli edifici. Un albero letto dalla ripresa dove il laser non vede nulla sopra i 3 m viene tolto; gli alberi della mappa restano. Su sei riquadri ne sono stati tolti da 0 a 417, e l'altezza mediana è passata per esempio da 7,7 a 10,8 m a Zurigo. Senza rilievo l'altezza viene dalla carta mondiale delle chiome (vedi [Alberi](#alberi)); quella letta dalla ripresa, che ha correlazione da 0 a 0,4 col laser, resta scritta nella scheda per confronto. Il rilievo ha una data sua: un albero piantato o tagliato dopo non torna |
 | Suolo sotto le chiome | Dall'alto si vede solo la chioma. Dove ora sta un albero 3D, il suolo sotto è ricostruito dai dintorni come le ombre tolte: prato, vialetto o asfalto, secondo ciò che lo circonda. La prima nota dell'indagine dice quanti metri quadrati sono ricostruiti; è un'ipotesi, non un'osservazione |
-| Alberi | Chiome individuate sulla lastra, altezza dall'ombra, colore dal pixel; alberi OSM con specie dove esistono. Con la rete FLAIR installata, le sue chiome si aggiungono a quelle delle regole, che vengono tolte dove la rete vede edifici o acqua e, sulle riprese in foglia, asfalto |
+| Alberi | Chiome individuate sulla lastra e controllate sulla carta delle chiome, che dà anche l'altezza; colore dal pixel; alberi OSM con specie dove esistono. Con la rete FLAIR installata, le sue chiome si aggiungono a quelle delle regole, che vengono tolte dove la rete vede edifici o acqua e, sulle riprese in foglia, asfalto |
 | Edifici non mappati | Tetto compatto con la propria ombra, solo se nessun edificio mappato spiega quell'ombra |
-| Acqua | Poligoni OSM, più le aree grandi, lisce, piatte sul DEM e bluastre |
+| Acqua | Poligoni OSM, isole escluse, più le aree grandi, lisce, piatte sul DEM e bluastre |
 | Passato | Ogni scatto Wayback rilegge suolo, tetti, alberi e corpi dedotti. Dopo aver letto le riprese, gli edifici risultati assenti in quello scatto spariscono |
 
 ## Collaudi su valori noti
@@ -548,6 +548,7 @@ Ogni strumento è stato provato dove la risposta esiste già. I test automatici 
 | Altezze dalle ombre, più date | GEDI a Prati, Roma | Errore tipico 2,9 m, tendenza −0,7 m, su 42 impronte |
 | Altezze dai piani OSM | GEDI a Prati, poi LiDAR a Parigi, Londra e Zurigo | A Prati 5,2 m, tendenza −4,5 m, su 10 impronte. Con tetto e basamento aggiunti: 3,5 m, tendenza −2,3 m, su 838 edifici di quattro città non usate per ricavare la correzione |
 | Altezza di una singola chioma | GEDI, tre zone di Roma | Correlazione circa zero: una foto dall'alto non la dà. Corretta per gruppi: da 9,4 a 5,9 m a Prati, su orbite escluse |
+| Altezza degli alberi dalla carta delle chiome | LiDAR in dodici città non usate per scegliere la regola | Errore tipico da 4,0 a 2,8 m; uno su dieci sbaglia ancora di oltre 7 m |
 | Intervallo delle altezze | GEDI, tre zone di Roma | 48 impronte su 54 dentro l'intervallo |
 | Altezze stimate, tarate col laser GEDI | LiDAR in sette riquadri di Parigi, Londra, Zurigo, Anversa e Lione | Errore tipico da 3,9 a 3,1 m, tendenza da −2,3 a −0,2 m, su 4.300 edifici; pesi scelti sugli stessi riquadri |
 | Livello del terreno da ICESat-2 e geoide EGM96 | LiDAR in sei riquadri | Entro 0,9 m in tutti; il suolo di ICESat-2 entro 0,6 m da quello del rilievo |
@@ -564,6 +565,69 @@ Ogni strumento è stato provato dove la risposta esiste già. I test automatici 
 | Foto da localizzare | Interno del Colosseo | "Ambiguo" o "impossibile", come deve |
 
 Le altre chiavi di lettura sono nel codice: `tests/` contiene le scene sintetiche, e ogni scheda del Laboratorio mostra su quante misure si regge ciò che dice.
+
+### Pavimentazioni
+
+OpenStreetMap scrive, su molte vie, di che cosa è fatto il fondo (`surface`). Il motore WebGPU ora lo disegna: cubetti a Roma, masselli a spina di pesce ad Amsterdam, ghiaia nei viali di un parco. Vale per carreggiate, marciapiedi, percorsi pedonali e piazze, e le pietre seguono la direzione della via.
+
+![Tre fondi letti dalla mappa](docs/screenshots/pavimentazioni.jpg)
+
+*Da sinistra: cubetti di pietra in una piazza di Roma, masselli ad Amsterdam, ciottoli in una via di Roma. Il tipo di fondo è scritto sulla mappa; la forma e la posizione di ogni pietra sono inventate.*
+
+Guardando una strada da vicino, la scheda accanto al mirino dice il fondo e da dove viene: **scritto sulla mappa**, **dedotto dalle vie vicine**, **il più comune qui intorno**, **presunto dal tipo di via**. Anche il suono dei passi lo segue.
+
+Dove la mappa tace si guarda, nell'ordine: un altro tratto con lo stesso nome, le vie che si toccano, il fondo più comune del riquadro (solo se scritto su almeno dieci vie, e su più di metà di quelle). La regola è stata provata nascondendo a turno il fondo di ogni via che lo dichiara, in 14.243 vie di riquadri europei:
+
+| | Vie | La regola risponde | Giusta quando risponde | Un fondo fisso, sulle stesse vie |
+| --- | --- | --- | --- | --- |
+| Carreggiate | 4.116 | 4.059 | 90,2% | 74,7% (sempre asfalto) |
+| Marciapiedi e percorsi | 10.127 | 9.665 | 77,3% | 30,6% (sempre lastre) |
+
+La colonna centrale conta le risposte date da nome e vie vicine. Dove anche quelle tacciono, il fondo più comune del riquadro indovina poco più di una volta su due sui percorsi (247 su 462), e sulle carreggiate non fa meglio dell'asfalto (38 contro 35 su 57). Fra le vie che non dichiarano nulla, nome e vicine rispondono per 1.080 carreggiate su 2.052 e per 2.190 percorsi su 5.759: per le altre resta il fondo del riquadro, o quello tipico.
+
+Il costo non si distingue dal rumore della misura: a 1920 × 1080, in due città, 23,4 e 19,2 ms per fotogramma prima, al massimo 23,3 e 19,9 dopo, su una macchina occupata anche da altri lavori.
+
+Cosa resta fuori:
+- **Il motore WebGL2** continua a scegliere fra asfalto, lastre, terra e prato secondo la lastra: le strade disegnate dalla mappa esistono solo nel motore WebGPU. La scheda accanto al mirino e i passi funzionano in entrambi.
+- **«paved» senza altro**, metallo e gomma non dicono un disegno: valgono come se la mappa tacesse.
+- **Il colore resta quello della ripresa.** Fanno eccezione le piazze pavimentate sotto le chiome o dove la lastra è verde: lì il suolo prende il tono della pietra, perché la foto mostra le foglie.
+
+### Alberi
+
+Una foto dall'alto mostra le chiome ma non quanto sono alte, e d'inverno non mostra nemmeno quelle spoglie. Dal 2026 esiste una [carta mondiale delle altezze delle chiome](https://registry.opendata.aws/dataforgood-fb-forestsv2/) a circa un metro per cella, fatta da Meta e dal World Resources Institute con una rete neurale su immagini del 2016–2020. All'apertura di un'indagine il programma ne legge solo le caselle del riquadro (6–16 secondi la prima volta, poi restano in cache) e la usa per tre cose:
+
+1. **Altezza.** Ogni albero senza un'altezza scritta sulla mappa prende 4,8 m più 0,65 volte il valore più alto della carta sotto la sua chioma. La carta letta così com'è sbaglia: alza i bassi e abbassa gli alti. Dove non vede nulla, un albero della mappa riceve 6,5 m, la misura tipica di quelli che le sfuggono.
+2. **Alberi falsi.** Una chioma letta dalla ripresa cade se la carta lì non vede niente sopra i 3 m. Gli alberi della mappa restano sempre.
+3. **Alberi mancanti.** Dove la carta vede una chioma e la ripresa no, l'albero si aggiunge, ma solo se la ripresa è stata scattata da novembre a marzo (da maggio a settembre a sud dell'equatore): è allora che gli alberi spogli sfuggono. Mai su edifici o acqua.
+
+La scheda dell'albero dice da dove vengono presenza e altezza, e conserva il valore letto dalla ripresa. L'opzione **Alberi dalla carta delle chiome**, nelle impostazioni, la spegne. Dove c'è un rilievo laser, il laser vale di più.
+
+Formula e soglie sono state scelte su tredici città e poi giudicate col laser su dodici città mai guardate prima (Tolosa, Bordeaux, Strasburgo, Lilla, Grenoble, Utrecht, L'Aia, Gand, Birmingham, Sheffield, Ginevra, Basilea):
+
+| Riquadro | Ripresa | Errore tipico, prima → dopo | Nove alberi su dieci entro | Copertura delle chiome vere | Alberi letti che stanno su qualcosa di alto |
+| --- | --- | --- | --- | --- | --- |
+| Tolosa | maggio 2025 | 3,4 → 2,5 m | 9,7 → 6,8 m | 58 → 59% | 45 → 85% |
+| Bordeaux | settembre 2025 | 4,0 → 2,4 m | 10,5 → 6,8 m | 48 → 50% | 60 → 81% |
+| Strasburgo | marzo 2026 | 4,4 → 3,6 m | 12,0 → 9,2 m | 34 → 37% | 41 → 41% |
+| Lilla | maggio 2025 | 5,0 → 2,8 m | 11,1 → 6,2 m | 47 → 52% | 60 → 75% |
+| Grenoble | giugno 2025 | 4,7 → 2,9 m | 10,8 → 8,1 m | 46 → 50% | 61 → 79% |
+| Utrecht | gennaio 2025 | 3,5 → 2,5 m | 8,5 → 5,7 m | 26 → 42% | 73 → 84% |
+| L'Aia | gennaio 2025 | 3,1 → 2,7 m | 6,2 → 6,3 m | 19 → 22% | 59 → 57% |
+| Gand | novembre 2025 | 3,8 → 2,6 m | 10,7 → 5,8 m | 9 → 14% | 23 → 39% |
+| Birmingham | maggio 2025 | 4,7 → 3,0 m | 11,0 → 6,9 m | 27 → 27% | 54 → 56% |
+| Sheffield | agosto 2025 | 3,6 → 2,1 m | 9,1 → 5,1 m | 21 → 23% | 46 → 62% |
+| Ginevra | giugno 2023 | 4,2 → 3,4 m | 11,1 → 9,6 m | 39 → 39% | 84 → 91% |
+| Basilea | aprile 2024 | 3,4 → 3,4 m | 9,2 → 8,3 m | 58 → 58% | 85 → 88% |
+| **Media** | | **4,0 → 2,8 m** | **10,0 → 7,1 m** | **36 → 39%** | **57 → 70%** |
+
+L'errore è quello degli alberi veri senza altezza sulla mappa; la copertura è la parte in comune fra le chiome del programma e ciò che il laser vede sopra i 3 m lontano dagli edifici. La correlazione fra altezza letta e vera sale da 0,28 a 0,49.
+
+Cosa non va, o non ha funzionato:
+- **Gli alberi aggiunti sono spesso discutibili.** Il laser ne conferma l'86% a Utrecht, il 54% all'Aia, il 39% a Gand e il 35% a Strasburgo. La copertura migliora comunque in tutte e quattro.
+- **In primavera non si aggiunge più.** La prima versione completava anche le riprese di aprile e ottobre. A Basilea, il 30 aprile, gli alberi erano già in foglia: di 525 aggiunti metà era falsa e la copertura scendeva dal 58 al 53%.
+- **Ad Amsterdam le altezze peggiorano**, da 2,5 a 3,6 m. È l'unica fra le tredici città usate per scegliere la regola.
+- **Salvare con la rete FLAIR gli alberi che la carta smentisce** non conviene: anche dove la rete ne vede uno, quelli veri sono solo il 37–49%.
+- **Qualche albero vero si perde**: la quota di chiome vere ritrovate scende di pochi punti dove non si aggiunge nulla, per esempio dal 69 al 63% a Bordeaux.
 
 ### Tetti
 
@@ -781,7 +845,7 @@ L'errore tipico è quello sotto cui sta metà degli edifici. "Tutti alti uguali"
 
 **Nel programma vero**, sugli edifici che cambiano altezza e misurando dal suolo al colmo: a Lione l'errore tipico passa da 6,3 a 1,3 m (384 edifici), a Parigi da 1,6 a 2,3 m (287). A Parigi quindi **peggiora**: i piani della mappa erano già buoni, e senza un laser il programma non può accorgersene. Un pulsante rimette le altezze di prima.
 
-**Quando si rifiuta.** Il metodo giudica sé stesso senza il laser, e in quattro città su undici non lascia applicare le altezze:
+**Quando si rifiuta.** Il metodo giudica sé stesso senza il laser, e in quattro città su undici non lascia applicare le altezze (il suolo può andare al suo posto lo stesso):
 - **meno dell'80% di tetti netti** (Londra, Bristol): torri a gradoni, o riprese prese tutte dallo stesso lato. Con quattro riprese di Parigi quasi parallele i tetti netti erano il 39% e l'errore 10 m;
 - **meno di tre riprese d'accordo sulle ombre** (Londra, Marsiglia, Leeds). I piani da soli non bastano a dare i metri.
 
@@ -797,7 +861,7 @@ Cosa è stato provato e scartato, o sbagliato:
 - **Sostituire i piani della mappa con le riprese.** A Parigi l'errore saliva da 1,6 a 3,0 m, contro i 2,3 di adesso. Le due letture sbagliano per ragioni diverse, quindi ora valgono insieme: a Montpellier, sugli edifici coi piani, si passa da 1,5 a 0,7 m.
 - **Appoggiare ogni altezza a quelle dei vicini** migliora fino a mezzo metro le città difficili e poco o nulla le altre: non vale la complicazione.
 - **Foto doppie riconosciute dalla somiglianza generale.** Due passaggi diversi su Lione, quasi dallo stesso punto, venivano scambiati per la stessa foto. Ora il confronto è per tessere e senza spostamenti: le foto uguali danno almeno 0,99, le diverse al massimo 0,85.
-- **Con tre riprese** (Manchester) l'errore era di 7–8 m. Le ortofoto aeree non servono, perché sono mosaici di molti sguardi, ognuno inclinato a modo suo.
+- **Le altezze con tre riprese** (Manchester): l'errore era di 7–8 m, e restano rifiutate. Per rimettere a posto il suolo invece tre bastano (vedi [Il suolo al suo posto](#il-suolo-al-suo-posto)). Le ortofoto aeree non servono, perché sono mosaici di molti sguardi, ognuno inclinato a modo suo.
 
 ### Il suolo al suo posto
 
@@ -826,7 +890,26 @@ Distanza a terra fra foto e mappa in sette città (Parigi, Lione, Anversa, Nizza
 
 I tetti restano a circa un metro, come prima. Anche il laser qui sbaglia: fra due metà dello stesso riquadro la sua risposta cambia di circa 1 m, quindi 1,7 m è vicino a quanto si può verificare.
 
-**Quali riprese si possono allineare.** Ogni ripresa viene messa alla prova: si cerca ogni tetto dove la sua geometria lo prevede, come lo mostrano le altre. Le riprese con una geometria sola ne ritrovano dal 76 al 100%, le altre dal 41 al 68%. Sotto il 70% la ripresa resta appoggiata ai tetti, com'era, e la scheda la chiama «incerta». La soglia è stata scelta guardando queste stesse sette città. Una ripresa può non passare per tre motivi: è un mosaico, è deformata, o è troppo diversa dalle altre per riconoscerne i tetti.
+**In più città.** Fino alla 2.6.2 in molti posti l'allineamento non si poteva nemmeno chiedere, e altrove lasciava fuori riprese buone. I motivi erano tre, e nessuno stava nella geometria:
+- **mancavano le date.** Per ogni scatto dell'archivio il programma chiede a Esri quando è stato fatto. Se Esri non rispondeva, l'elenco incompleto restava in cache per trenta giorni, e senza data uno scatto non si confronta. Ad Anversa ne mancavano 10 su 13, a Parigi 8 su 11. Ora le date mancanti si richiedono, con meno domande alla volta: in venticinque centri ne restano una o due dove prima erano fino a dieci. Gli elenchi già salvati si completano da soli alla prima apertura;
+- **si pretendeva la scala in metri.** Uno spostamento a terra non dipende da quanto sono alti gli edifici. Ora il suolo si allinea anche dove le ombre non concordano sulle altezze, e bastano tre riprese diverse. Se nemmeno i piani della mappa danno i metri, l'inclinazione si appoggia alle altezze che gli edifici hanno in quel momento, e la scheda lo dichiara;
+- **la soglia era troppo severa** (vedi sotto).
+
+![Tolosa, 30 maggio 2025: la mappa sui tetti e la mappa a terra](docs/screenshots/allineamento.jpg)
+
+*Tolosa, piazza del Campidoglio, WorldView-2, 30 maggio 2025. Nel programma lo scarto a terra passa da 8,1 a 1,8 m, misurato col laser.*
+
+Di venticinque centri europei con un rilievo laser, ventuno hanno almeno tre riprese datate. In diciotto il suolo si allinea, 121 riprese su 146; con le regole di prima, a parità di elenco, sarebbero stati quindici, con 95 riprese. Distanza a terra giudicata dal laser, sulle riprese fatte di una sola fotografia:
+
+| Riprese allineate | Quante | Mappa sui tetti: tipica, 80%, peggiore | A terra: tipica, 80%, peggiore | Migliorano | Tetti, tipica |
+| --- | --- | --- | --- | --- | --- |
+| Dodici città usate per scegliere le regole, e Parigi | 88 | 4,2 m, 6,5 m, 11,2 m | 1,4 m, 2,3 m, 8,9 m | 81 | 1,1 m |
+| Città mai usate (Amsterdam, Birmingham, Gand, Ginevra, Grenoble, Sheffield) | 27 | 5,7 m, 7,6 m, 12,0 m | 1,7 m, 2,7 m, 3,8 m | 25 | 1,5 m |
+| Tutte, solo dove il laser è più sicuro | 80 | 4,1 m, 5,9 m, 12,0 m | 1,3 m, 1,8 m, 4,6 m | 76 | 1,1 m |
+
+Il caso peggiore è una ripresa di Lione del 2 maggio 2022: 8,9 m a terra, contro circa 4 sui tetti. Lì anche il laser è incerto, e fra due metà del riquadro la sua risposta cambia di 3,6 m. Leeds, Manchester e Basilea restano rifiutate: troppi tetti senza un'altezza netta.
+
+**Quali riprese si possono allineare.** Ogni ripresa viene messa alla prova: si cerca ogni tetto dove la sua geometria lo prevede, come lo mostrano le altre. Prima serviva ritrovarne il 70%, una soglia scelta su sette città. Ora, se Esri conferma che la ripresa è una fotografia sola, basta il 50%: fra il 50 e il 70% cadono 17 riprese, e in 15 il suolo va più vicino al vero (1,9 m contro 5,9), comprese tutte e sei quelle delle città mai usate. Il 70% resta dove la ripresa è cucita o Esri non ha risposto, perché nei test un mosaico dalle cuciture ignote arriva al 57%. Sotto la soglia la ripresa resta appoggiata ai tetti, com'era, e la scheda la chiama «incerta». Anche fra queste molte migliorerebbero, ma non tutte: a Rennes una ripresa al 46% finirebbe coi tetti fuori posto di 7 m.
 
 **Le riprese cucite da più fotografie.** La ripresa di Parigi del 25 marzo 2025, presentata come uno scatto solo, sono due: a est della Bastiglia la fotografia è del 10 maggio, di un altro satellite, inclinata da un'altra parte. Esri conserva il contorno di ogni fotografia, e il programma ora glielo chiede. In quattordici città, su riquadri di 600 m, 8 riprese su 97 sono cucite, in sei città diverse. Prima il programma chiedeva la data solo nel punto centrale e la dava a tutto il riquadro.
 
@@ -851,11 +934,13 @@ A Parigi due riprese su otto sono cucite. Scarto a terra di ogni parte, giudicat
 | 15 settembre 2024 | 97% | 2,5 m | 0,8 m |
 | 5 ottobre 2024 | 95% | 4,6 m | 0,5 m |
 
-Sulla seconda il guadagno non è dimostrato: lì la risposta del laser cambia di 1,8 m secondo i bordi che si usano. Prima di dividerle, le due riprese ritrovavano il 45 e il 59% dei tetti. I numeri vengono dal conto di prova; nel programma le quattro parti ne ritrovano dall'85 al 100%, e gli scarti misurati differiscono al massimo di mezzo metro.
+Fuori da Parigi si allinea per parti una ripresa di Bristol (13 giugno 2021 e 23 aprile 2020). A Ginevra, Lilla e Strasburgo si allineano altre tre riprese cucite, dove però la seconda fotografia occupa meno del 15% del riquadro e segue la prima. Non sono nelle tabelle, perché il laser giudica la ripresa intera e non ogni sua parte.
+
+Sulla seconda di Parigi il guadagno non è dimostrato: lì la risposta del laser cambia di 1,8 m secondo i bordi che si usano. Prima di dividerle, le due riprese ritrovavano il 45 e il 59% dei tetti. I numeri vengono dal conto di prova; nel programma le quattro parti ne ritrovano dall'85 al 100%, e gli scarti misurati differiscono al massimo di mezzo metro.
 
 Cosa non funziona, o non cambia:
 - **Le altezze non migliorano.** A Parigi l'errore tipico scende da 2,4 a 1,8 m in un conto di prova su riprese preparate a parte, ma nel programma sale da 2,1 a 2,3 m (280 edifici). Le proporzioni fra gli edifici sono le stesse (1,4 m di errore in entrambi i casi, con la scala vera): cambia solo la scala comune, che è incerta del 10%. Dividere serve a mettere a posto il suolo e i tetti, non a misurare meglio.
-- **Ad Anversa, Bristol e Leeds le parti non trovano conferma**: in ogni ripresa cucita ce n'è almeno una che ritrova al massimo il 52% dei tetti. Tenerle divise lo stesso ad Anversa portava l'errore delle altezze da 1,9 a 3,3 m. Quando succede il conto si rifà con la ripresa intera, e il risultato torna identico a prima.
+- **Non sempre le parti trovano conferma.** Ad Anversa, Manchester, Basilea e Birmingham almeno una parte non ritrova abbastanza tetti, e a Bristol succede in una ripresa su due. Tenerle divise lo stesso ad Anversa portava l'errore delle altezze da 1,9 a 3,3 m. Quando succede il conto si rifà con la ripresa intera, e il risultato torna identico a prima.
 - **Le parti sotto il 15% del riquadro** (Nizza, Danzica) sono troppo piccole per misurarle e seguono la fotografia al centro.
 - **Lungo la cucitura** le due fotografie, spostate ciascuna del suo scarto, lasciano una striscia di qualche metro dove si sovrappongono o si ripetono.
 
@@ -965,14 +1050,14 @@ La vecchia fonte Carto ora richiede una chiave: è stata sostituita con Esri gri
 
 ## Fonti e licenze
 
-AHN, IGN LiDAR HD, Environment Agency, swisstopo, Digitaal Vlaanderen, Geobasis NRW, GUGiK e USGS 3DEP per i rilievi laser. La griglia OSTN15 di Ordnance Survey (© Crown copyright, licenza BSD), servita dal progetto PROJ, per le coordinate britanniche. Esri World Imagery e Wayback, Sentinel-2 cloudless di EOX, OpenStreetMap (ODbL), Mapzen Terrain Tiles su AWS, Open-Meteo, Nominatim, Copernicus Sentinel e Copernicus DEM (ESA), NASA GIBS, CMR, FIRMS, Harmony, GEDI e NASADEM (LP DAAC), il geoide EGM96 della NGA servito dal progetto PROJ, Element 84 Earth Search, OpenWeather, Panoramax, Wikimedia Commons e Wikipedia (le foto e i testi mantengono autore e licenza, mostrati accanto). La rete di segmentazione facoltativa è [FLAIR-INC RGB 15 classi](https://huggingface.co/IGNF/FLAIR-INC_rgb_15cl_resnet34-unet) dell'IGN (Institut national de l'information géographique et forestière), con pesi sotto Licence Ouverte Etalab 2.0; non è inclusa nel repository. Ogni fonte mantiene i propri termini d'uso: sono pensate per un uso personale e di ricerca, non per la ridistribuzione.
+AHN, IGN LiDAR HD, Environment Agency, swisstopo, Digitaal Vlaanderen, Geobasis NRW, GUGiK e USGS 3DEP per i rilievi laser. La griglia OSTN15 di Ordnance Survey (© Crown copyright, licenza BSD), servita dal progetto PROJ, per le coordinate britanniche. Esri World Imagery e Wayback, Sentinel-2 cloudless di EOX, OpenStreetMap (ODbL), Mapzen Terrain Tiles su AWS, Open-Meteo, Nominatim, Copernicus Sentinel e Copernicus DEM (ESA), NASA GIBS, CMR, FIRMS, Harmony, GEDI e NASADEM (LP DAAC), il geoide EGM96 della NGA servito dal progetto PROJ, Element 84 Earth Search, OpenWeather, Panoramax, Wikimedia Commons e Wikipedia (le foto e i testi mantengono autore e licenza, mostrati accanto). L'altezza degli alberi viene da CHMv2: Meta and World Resources Institute (WRI), 2026, *Version 2 High Resolution Canopy Height Maps (CHMv2)*, licenza CC BY 4.0, immagini di partenza © 2016 Vantor ([articolo](https://arxiv.org/abs/2603.06382)). La rete di segmentazione facoltativa è [FLAIR-INC RGB 15 classi](https://huggingface.co/IGNF/FLAIR-INC_rgb_15cl_resnet34-unet) dell'IGN (Institut national de l'information géographique et forestière), con pesi sotto Licence Ouverte Etalab 2.0; non è inclusa nel repository. Ogni fonte mantiene i propri termini d'uso: sono pensate per un uso personale e di ricerca, non per la ridistribuzione.
 
 ## Struttura
 
 ```
-server/       proxy e cache tessere, Wayback, OSM, meteo, dati della Terra, NASA, chiavi, scarichi, salvataggi, rete di segmentazione
+server/       proxy e cache tessere, Wayback, OSM, carta delle chiome, meteo, dati della Terra, NASA, chiavi, scarichi, salvataggi, rete di segmentazione
 src/core/     geodesia, sole e luna, archeoastronomia, rilievo, API, tipi
-src/vision/   fotolettura della lastra, lettura multi-data, altezze da ombre e parallasse, rilievo laser posato nel mondo, banco delle ombre (codice puro) e filtri
+src/vision/   fotolettura della lastra, alberi confrontati con la carta delle chiome, lettura multi-data, altezze da ombre e parallasse, rilievo laser posato nel mondo, banco delle ombre (codice puro) e filtri
 src/atlas/    Atlante, Studio, ripresa manuale
 src/field/    caricamento del campo, strumenti, laboratorio, indagine, fascicolo, vie, viaggio nel tempo, foto
 src/world/    motore: terreno, edifici, vegetazione, cielo, nuvole, post-processing, collisioni, audio, strumenti in mano, misure nel mondo, corpo e mani scolpiti
@@ -988,8 +1073,8 @@ Tecnologie: Node con TypeScript nativo e `node:sqlite` sul server; React 19, Map
 ## Limiti noti
 
 - Non c'è autenticazione: il server ascolta solo su `127.0.0.1`, e per aprirlo in rete serve un proxy con password.
-- Sotto gli alberi il suolo prende il colore delle chiome, perché la lastra lì mostra quelle: un vialetto alberato appare scuro e verdastro.
-- La grana del suolo da vicino è una sola per classe: l'asfalto di Roma e quello di Amsterdam sono uguali, e i sanpietrini non esistono finché non si leggono i tag `surface` di OSM.
+- Sotto gli alberi il suolo prende il colore delle chiome, perché la lastra lì mostra quelle: un vialetto alberato appare scuro e verdastro. Le piazze che la mappa dà per pavimentate fanno eccezione, nel motore WebGPU.
+- La grana del suolo da vicino è una sola per tipo di fondo: l'asfalto di Roma e quello di Amsterdam sono uguali, e i cubetti hanno ovunque la stessa misura.
 - Non esistono interni: gli edifici si vedono da fuori e si sale sui tetti, non si entra.
 - Le facciate sono procedurali, non fotografate. Il satellite vede solo i tetti. La foto proiettata le copre solo vicino al punto di scatto e non calcola chi nasconde cosa: persone e auto finiscono stese a terra, e l'allineamento va ritoccato a mano.
 - Automobili e persone restano dipinte nella lastra.
@@ -997,8 +1082,8 @@ Tecnologie: Node con TypeScript nativo e `node:sqlite` sul server; React 19, Map
 - Dove SRTM ha già registrato una struttura massiccia, come le piramidi di Giza, il rilievo e l'edificio mappato si sovrappongono.
 - Le altezze lette dalle ombre risentono dell'inclinazione del satellite e di ciò su cui cade l'ombra: sono stime, e la scheda ne riporta l'attendibilità. Misurano il livello della gronda, non il colmo. Dove asfalto al sole e in ombra non si distinguono, come nel riquadro di Parigi, lo scarto tipico supera i 7 m: la lastra viene segnalata e quelle letture non decidono l'altezza dell'edificio.
 - Lo spostamento della mappa rispetto al rilievo si corregge solo se è comune a tutto il riquadro: una sagoma sbagliata per conto suo resta letta dove sta. Gli edifici larghi due o tre metri possono prendere l'altezza del muro accanto.
-- Ombre e parallasse vuole almeno quattro fotografie satellitari diverse: fra ventinove centri con un rilievo laser, sedici le avevano. Non legge i tetti sotto i 90 m² né quelli a meno di 21 m dal bordo del riquadro, dà un'altezza sola per sagoma, e la sua scala porta un errore di circa il 10% comune a tutti gli edifici. Dove le torri a gradoni sono molte, come nella City di Londra, si rifiuta.
-- L'allineamento a terra vuole una ripresa con una sola geometria, o cucita da fotografie che i tetti confermano una per una: finora è riuscito solo a Parigi, su due riprese. Le altre restano appoggiate ai tetti, col suolo qualche metro fuori posto. La misura legge un quadrato di al massimo 800 m di lato attorno a te: se fuori da lì il riquadro mostra un'altra fotografia, la ripresa non si allinea. I contorni vengono da Esri, che a volte risponde in un minuto o non risponde: allora la ripresa conta come una sola, e la scheda lo dice. Il laser non allinea le riprese cucite.
+- Ombre e parallasse vuole almeno quattro fotografie satellitari diverse per le altezze e tre per il suolo: fra venticinque centri con un rilievo laser, venti ne avevano quattro e ventuno tre. Non legge i tetti sotto i 90 m² né quelli a meno di 21 m dal bordo del riquadro, dà un'altezza sola per sagoma, e la sua scala porta un errore di circa il 10% comune a tutti gli edifici. Dove le torri a gradoni sono molte, come nella City di Londra, si rifiuta.
+- L'allineamento a terra vuole una ripresa con una sola geometria, o cucita da fotografie che i tetti confermano una per una. Le altre restano appoggiate ai tetti, col suolo qualche metro fuori posto. Va chiesto dal Laboratorio: non parte da solo all'apertura. La misura legge un quadrato di al massimo 800 m di lato attorno a te: se fuori da lì il riquadro mostra un'altra fotografia, la ripresa non si allinea. I contorni e le date vengono da Esri, che a volte risponde in un minuto o non risponde: senza contorni la ripresa conta come una sola ma le si chiede di più, senza data non si confronta, e la scheda dice l'una e l'altra cosa. Il laser non allinea le riprese cucite.
 - La datazione degli edifici può sbagliare con alberi e cantieri, e sul Colosseo non esiste una verità di confronto: ogni voce riporta la certezza e va controllata a occhio. Gli scatti con la sola data di pubblicazione non contribuiscono.
 - Il banco delle ombre si confonde dove altri edifici o alberi proiettano ombra sulla stessa zona.
 - La rete FLAIR è addestrata in Francia su foto aeree a 0,2 m da aprile a novembre: su riprese satellitari, altrove e d'inverno vede meno, e la sua combinazione con le regole è tarata su undici riquadri europei.
@@ -1009,7 +1094,7 @@ Tecnologie: Node con TypeScript nativo e `node:sqlite` sul server; React 19, Map
 - Le guglie sottili risultano basse nel LiDAR: la Domtoren misura 106,8 m su 112,3, Salisbury 100,3 su 123. Le tracce del rilievo locale includono filari, fossi e opere moderne, e vanno guardate.
 - La ricerca della foto copre al massimo il riquadro più 10 km, e le nuvole a volte ingannano la linea del cielo.
 - Nel viaggio nel tempo cambia solo il suolo: edifici e alberi restano quelli ricostruiti, salvo gli edifici datati dalla lettura delle riprese.
-- Gli alberi restano la lettura più debole: anche corretti, l'errore tipico è di 4–6 m, e l'altezza del singolo albero non è nota. Il laser misura la cima più alta in un disco di 25 m, quindi la correzione poggia su quella.
+- Gli alberi restano una delle letture più deboli: con la carta delle chiome l'errore tipico è di circa 3 m, e uno su dieci sbaglia di oltre 7. La carta è del 2016–2020: un albero piantato o tagliato dopo non torna, e la rete che l'ha fatta confonde a volte un tetto con una chioma. La correzione col laser GEDI poggia sulla cima più alta in un disco di 25 m.
 - Sulla macchina di sviluppo NVK non espone ray tracing: lo studio della luce gira nel frammento WebGL2.
 
 ## Licenza

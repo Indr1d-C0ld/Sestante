@@ -18,7 +18,13 @@ export type StereoPlate = {
   parts?: { label: Uint8Array; dates: (string | null)[] };
 };
 /** `storeys` as written on the map, when they are. */
-export type StereoFootprint = { id: string; rings: number[][]; storeys?: number | null };
+export type StereoFootprint = {
+  id: string;
+  rings: number[][];
+  storeys?: number | null;
+  /** Height the world gives it now, metres. Never a measure here: only a unit for the lean, when nothing else gives one. */
+  now?: number;
+};
 export type StereoInput = {
   plates: StereoPlate[];
   w: number;
@@ -46,7 +52,7 @@ export type StereoPlateRead = {
   leanZ: number;
   shiftX: number;
   shiftZ: number;
-  /** Share of the roofs found where this geometry puts them: under FOUND_NEEDED one geometry does not describe the plate. */
+  /** Share of the roofs found where this geometry puts them: how far it describes the plate (`wholePlate`). */
   found: number;
   /** What this plate's shadows alone say of the common factor, over the one kept: 1 agrees. Null without a readable edge. */
   ratio: number | null;
@@ -68,8 +74,15 @@ export type StereoResult = {
   floorCount: number;
   /** Share of the roofs whose height stands out clearly. Under four fifths the town is too tangled for this method. */
   clear: number;
-  /** Fit to be used in place of other sources. */
+  /** Heights fit to be used in place of other sources. */
   sound: boolean;
+  /**
+   * Whether the plates can be laid on the ground: a shift does not depend on the metre, so it holds where the shadows
+   * disagree on the heights, and with three photographs.
+   */
+  placed: boolean;
+  /** The metres of the lean come from the heights the world has now: the roofs read the plate where those heights put them. */
+  borrowed: boolean;
   /** Plates that agree on the factor, and how far apart they are, as a share. */
   agree: number;
   scatter: number;
@@ -110,8 +123,20 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 /** Storeys are asked for the factor only when enough buildings carry them. */
 const FLOORS_NEEDED = 20;
 export const CLEAR_NEEDED = 0.8;
-/** Between the passes that were whole and the ones that were sewn, in seven European towns. */
+/** What the roofs must confirm of a plate to say that one geometry describes it: between whole passes and sewn ones, in seven European towns. */
 export const FOUND_NEEDED = 0.7;
+/**
+ * What they must confirm when Esri says the plate is one photograph. Between a half and seven tenths the ground still falls
+ * nearer the map than with the map laid on the roofs. A mosaic of unknown seams gets there too: without Esri's word it is not enough.
+ */
+export const PLACED_NEEDED = 0.5;
+/** Whether one geometry describes the whole plate, so that its ground can be told from its roofs. */
+export const wholePlate = (row: { found?: number; single?: boolean }) => (row.found ?? 0) >= (row.single ? PLACED_NEEDED : FOUND_NEEDED);
+/** Whether the plates compared can be aligned to the ground. Measures made before the two were told apart go by their heights. */
+export const canPlace = (summary: { sound: boolean; placed?: boolean }) => summary.placed ?? summary.sound;
+/** Photographs the ground asks for, and the heights: with three the heights were 7-8 m off, the ground as good as with all. */
+export const PLATES_FOR_GROUND = 3;
+const PLATES_FOR_HEIGHTS = 4;
 /** Plates disagree by up to a fifth on their own; a sun this far off is another day's. */
 const WRONG_DATE = 1.35;
 const SAME_PHOTO = 0.95;
@@ -982,7 +1007,7 @@ export function consensus(values: { v: number; w: number }[], reach = 0.12) {
   return best;
 }
 
-const failure = (input: StereoInput, reason: string): StereoResult => ({ heights: [], plates: input.plates.map((p) => ({ key: p.key, date: p.date, leanX: 0, leanZ: 0, shiftX: 0, shiftZ: 0, found: 0, ratio: null, state: "senza bordo", twin: null, step: null })), scale: null, shadowScale: null, floorScale: null, floorCount: 0, clear: 0, sound: false, agree: 0, scatter: 0, opening: 0, reason });
+const failure = (input: StereoInput, reason: string): StereoResult => ({ heights: [], plates: input.plates.map((p) => ({ key: p.key, date: p.date, leanX: 0, leanZ: 0, shiftX: 0, shiftZ: 0, found: 0, ratio: null, state: "senza bordo", twin: null, step: null })), scale: null, shadowScale: null, floorScale: null, floorCount: 0, clear: 0, sound: false, placed: false, borrowed: false, agree: 0, scatter: 0, opening: 0, reason });
 
 export type ShadowScale = { at: number; members: number[]; scatter: number; readable: number; steps: ReturnType<typeof shadowStep>[] };
 
@@ -1101,7 +1126,7 @@ export function stereoHeights(input: StereoInput, onStep: (text: string, share: 
 
 function compare(input: StereoInput, onStep: (text: string, share: number) => void): StereoResult {
   const { plates, w, h, cell } = input;
-  if (plates.length < 4) return failure(input, `Servono almeno quattro riprese diverse: qui ce ne sono ${plates.length}.`);
+  if (plates.length < PLATES_FOR_GROUND) return failure(input, `Servono almeno tre riprese diverse: qui ce ne sono ${plates.length}.`);
   onStep("Preparo le riprese", 0);
   const all: Frame[] = plates.map(({ lum }, i) => {
     onStep(`Preparo le riprese (${i + 1} di ${plates.length})`, (i / plates.length) * 0.15);
@@ -1131,7 +1156,8 @@ function compare(input: StereoInput, onStep: (text: string, share: number) => vo
   const own = views.flatMap((_, i) => (twins[i]! < 0 ? [i] : []));
   // Counted by the ground they cover: two halves make one.
   const deep = own.reduce((s, i) => s + views[i]!.covers, 0);
-  if (deep < 3.75) return failure(input, `Servono almeno quattro fotografie diverse: qui ce ne sono ${Math.round(deep)}.`);
+  if (deep < PLATES_FOR_GROUND - 0.25) return failure(input, `Servono almeno tre fotografie diverse: qui ce ne sono ${Math.round(deep)}.`);
+  const enough = deep >= PLATES_FOR_HEIGHTS - 0.25;
   const frames = own.map((i) => each[i]!);
 
   // Roofs large enough to be recognised, and tiles of open ground.
@@ -1236,7 +1262,13 @@ function compare(input: StereoInput, onStep: (text: string, share: number) => vo
   const clear = picks.filter((p) => p.sure).length / picks.length;
   let opening = 0;
   for (let a = 0; a < own.length; a++) for (let b = a + 1; b < own.length; b++) opening = Math.max(opening, Math.hypot(g.lx[a]! - g.lx[b]!, g.ly[a]! - g.ly[b]!));
-  const metre = scale ?? 1;
+  // The lean is only ever used times a height. With nothing to give the metre, the heights in use put the roofs where they show.
+  const inUse = scale != null ? [] : roofs.flatMap((roof, q) => {
+    const now = input.footprints[roof.index]!.now ?? 0;
+    return now > 0 && picks[q]!.sure && picks[q]!.rel > 0.2 ? [now / picks[q]!.rel] : [];
+  });
+  const borrowed = inUse.length >= FLOORS_NEEDED;
+  const metre = scale ?? (borrowed ? quantile(inUse, 0.5) : 1);
   onStep("Fatto", 1);
   const percent = (v: number) => `${(v * 100).toFixed(0)}%`;
   return {
@@ -1257,13 +1289,17 @@ function compare(input: StereoInput, onStep: (text: string, share: number) => vo
     floorCount: told.length,
     clear,
     // Storeys alone never do: how tall a storey is changes from town to town.
-    sound: fromShadows != null && clear >= CLEAR_NEEDED,
+    sound: enough && fromShadows != null && clear >= CLEAR_NEEDED,
+    placed: (scale != null || borrowed) && clear >= CLEAR_NEEDED,
+    borrowed,
     agree: photos,
     scatter: shade.scatter,
     opening: opening / metre,
     reason:
       clear < CLEAR_NEEDED
         ? `Solo il ${percent(clear)} dei tetti ha un'altezza netta, sotto il ${percent(CLEAR_NEEDED)}: qui gli edifici sono troppo a gradoni, o le riprese guardano tutte dallo stesso lato.`
+        : !enough
+          ? `Ci sono solo tre fotografie diverse: bastano per rimettere a posto il suolo, non per misurare le altezze.`
         : fromShadows == null
           ? `${shade.readable < 3 ? `Solo ${shade.readable} riprese hanno ombre che finiscono per terra` : "Le ombre delle riprese non sono d'accordo fra loro"}: le proporzioni fra gli edifici sono buone, la misura in metri no.`
           : null,

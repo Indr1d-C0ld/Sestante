@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { consensus, fitStep, FOUND_NEEDED, reachOf, likeness, SHADOW_SHORTFALL, stereoHeights, storeysHeight, withStoreys, type StereoInput } from "../src/vision/stereo.ts";
+import { consensus, fitStep, FOUND_NEEDED, reachOf, likeness, SHADOW_SHORTFALL, stereoHeights, storeysHeight, wholePlate, withStoreys, type StereoInput } from "../src/vision/stereo.ts";
 import { CELL, footprints, HOUSES, LAT, LON, middle, N, photograph, SHOTS, speckle } from "./town.ts";
 
 let made: ReturnType<typeof stereoHeights> | null = null;
@@ -51,13 +51,14 @@ test("una fotografia pubblicata con due date è riconosciuta, e le ombre dicono 
   assert.ok(found.plates.slice(1, 4).every((row) => row.twin === null));
 });
 
-test("con meno di quattro fotografie diverse si rifiuta e dice perché", () => {
+test("con meno di tre fotografie diverse si rifiuta e dice perché", () => {
   const lum = new Uint8Array(100 * 100).fill(90);
-  const plates = [0, 1, 2].map((i) => ({ key: `r${i}`, date: "2022-05-01", lum }));
+  const plates = [0, 1].map((i) => ({ key: `r${i}`, date: "2022-05-01", lum }));
   const found = stereoHeights({ plates, w: 100, h: 100, cell: 0.5, lat: LAT, lon: LON, footprints: [] });
   assert.equal(found.sound, false);
   assert.equal(found.scale, null);
-  assert.match(found.reason!, /quattro/);
+  assert.equal(found.placed, false);
+  assert.match(found.reason!, /tre/);
 });
 
 test("la distanza dall'ombra è quella del muro più vicino in proporzione alla sua altezza", () => {
@@ -117,4 +118,6 @@ test("una ripresa cucita da due passaggi si riconosce, e non guasta le altre", (
   const found = measured();
   for (const row of found.plates.slice(0, 5)) assert.ok(row.found >= FOUND_NEEDED, `${row.key}: ${row.found.toFixed(2)}`);
   assert.ok(found.plates[5]!.found < FOUND_NEEDED, `cucita: ${found.plates[5]!.found.toFixed(2)}`);
+  // More than half of its roofs are confirmed all the same: the lower share is enough only where Esri says it is one photograph.
+  assert.ok(!wholePlate(found.plates[5]!));
 });

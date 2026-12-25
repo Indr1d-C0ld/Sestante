@@ -200,3 +200,12 @@ test("un errore nel file delle fonti personali non passa per un elenco vuoto", (
   assert.throws(() => parseCustomSources('[{"id": "tuo-1"}]'), /fonte 1/);
   assert.throws(() => parseCustomSources("[null]"), /fonte 1/);
 });
+
+test("un'isola in mezzo al fiume non conta come acqua", () => {
+  const rgba = new Uint8ClampedArray(SIZE * SIZE * 4).fill(150);
+  const square = (a: number, b: number) => [a, a, b, a, b, b, a, b];
+  const read = (water: number[][][]) => analyzePlate({ ...baseInput(rgba), footprints: [], water }).stats.water / (MPP * MPP);
+  assert.ok(Math.abs(read([[square(40, 140), square(70, 110)]]) - (100 * 100 - 40 * 40)) < 20);
+  // Two lakes stay two lakes, even one inside the bounds of the other.
+  assert.ok(Math.abs(read([[square(40, 80)], [square(100, 140)]]) - 2 * 40 * 40) < 20);
+});

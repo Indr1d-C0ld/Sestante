@@ -88,7 +88,8 @@ export const api = {
   sources: () => getJson<TileSourceInfo[]>("/api/sources"),
   sourcesProblem: () => getJson<{ problem: string | null }>("/api/sources/problem"),
   addSource: (value: Partial<TileSourceInfo>) => post<TileSourceInfo>("/api/sources", value),
-  versions: (lat: number, lon: number, z = 17) => getJson<PlateVersion[]>(`/api/wayback/versions?lat=${lat}&lon=${lon}&z=${z}`),
+  /** With `insist`, dates Esri left unanswered are asked again before replying: it can take a minute. */
+  versions: (lat: number, lon: number, z = 17, insist = false) => getJson<PlateVersion[]>(`/api/wayback/versions?lat=${lat}&lon=${lon}&z=${z}${insist ? "&insist=1" : ""}`),
   newestRelease: () => getJson<{ release: number; date: string }>("/api/wayback/newest"),
   capture: (release: number, lat: number, lon: number, z: number) => getJson<Capture | null>(`/api/wayback/capture?release=${release}&lat=${lat}&lon=${lon}&z=${z}`),
   parts: (release: number, b: Bbox, z: number) => getJson<PlatePart[]>(`/api/wayback/parts?release=${release}&${boxQuery(b)}&z=${z}`),
@@ -108,6 +109,12 @@ export const api = {
     const bytes = new Uint8Array(await res.arrayBuffer());
     if (bytes.length !== width * height * 2) return null;
     return { classes: bytes.slice(0, width * height), confidence: bytes.slice(width * height), provider: res.headers.get("X-Provider") ?? "", ms: Number(res.headers.get("X-Ms")) };
+  },
+  /** Canopy height in whole metres, 255 where unknown, and the day of the pictures it was read from. Null when out of reach. */
+  canopy: async (b: Bbox, cols: number, rows: number) => {
+    const res = await fetch(`/api/earth/canopy?${boxQuery(b)}&cols=${cols}&rows=${rows}`, { signal: AbortSignal.timeout(45_000) }).catch(() => null);
+    const cells = res?.ok ? new Uint8Array(await res.arrayBuffer().catch(() => new ArrayBuffer(0))) : null;
+    return cells?.length === cols * rows ? { cells, date: res!.headers.get("X-Date") } : null;
   },
   lidarCoverage: (b: Bbox) => getJson<LidarOffer[]>(`/api/earth/lidar/coverage?${boxQuery(b)}`),
   lidarGrid: async (id: string, kind: "dtm" | "dsm", b: Bbox, cols: number, rows: number) => {

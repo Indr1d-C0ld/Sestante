@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Engine, Snapshot } from "../world/engine.ts";
+import { PAVING_SOURCES, pavingName } from "../world/paving.ts";
 import { PROVENANCE_LEGEND } from "../world/shading.ts";
 import { compassName } from "../core/geo.ts";
 
@@ -13,7 +14,7 @@ export function TargetCard({ snap }: { snap: Snapshot }) {
   const look = snap.look;
   if (!look || look.kind === "cielo" || look.dist > 300) return null;
   const { building, tree } = look;
-  const name = building?.tags?.name ?? tree?.species ?? look.prop?.feature.tags.name ?? look.kind;
+  const name = building?.tags?.name ?? tree?.species ?? look.prop?.feature.tags.name ?? (snap.paving ? (snap.paving.tags.name ?? snap.paving.part) : look.kind);
   const rows: [string, string, string?][] = [];
   if (building) {
     const spread = building.range ? ` (${building.range[0].toFixed(0)}–${building.range[1].toFixed(0)})` : "";
@@ -22,7 +23,10 @@ export function TargetCard({ snap }: { snap: Snapshot }) {
     if (building.levels > 0) rows.push(["piani", `${building.levels}${building.tags["building:levels"] ? "" : " presunti"}`]);
   } else if (tree) {
     rows.push(["altezza", `${tree.h.toFixed(1)} m`]);
-    rows.push(["fonte", tree.origin ?? (tree.source === "osm" ? "OSM" : "ripresa"), tree.source === "osm" ? MAPPED : READ]);
+    rows.push(["fonte", tree.origin ?? (tree.source === "osm" ? "OSM" : "ripresa"), tree.origin === "tipica" ? PRESUMED : tree.origin === "mappa" || tree.origin === "laser" ? MAPPED : READ]);
+  } else if (snap.paving) {
+    rows.push(["fondo", pavingName(snap.paving.kind)]);
+    rows.push(["fonte", PAVING_SOURCES[snap.paving.from], snap.paving.from === "mappa" ? MAPPED : PRESUMED]);
   }
   return (
     <div className="target" aria-hidden>

@@ -337,13 +337,15 @@ export function treePairs(assessment: LaserAssessment, trees: TreeInstance[]): T
 export function correctTrees(trees: TreeInstance[], model: TreeModel | null) {
   for (const tree of trees) {
     if (tree.origin === "mappa") continue;
-    const raw = tree.rawH ?? tree.h;
+    const own = tree.rawH ?? tree.h;
+    // A model fitted before the canopy map was read speaks of the plate's own heights.
+    const raw = model && model.basis !== "chiome" ? (tree.plateH ?? own) : own;
     if (!model) {
-      tree.h = raw;
+      tree.h = own;
       delete tree.rawH;
       continue;
     }
-    tree.rawH = raw;
+    tree.rawH = own;
     // A crown cannot be wider than the tree is tall by much: it would read as a mushroom.
     tree.h = Math.min(45, Math.max(2, tree.r * 1.4, correctedHeight(model, tree.x, tree.z, raw)));
   }

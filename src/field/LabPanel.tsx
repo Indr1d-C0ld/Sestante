@@ -330,11 +330,13 @@ function TreeSection({ engine, expedition, laser, onTreeModel, addNote, toast }:
   const fit = useMemo<TreeFit | null>(() => (laser ? fitTrees(treePairs(laser, engine.plate.trees)) : null), [laser]);
   const applied = !!expedition.treeModel;
   if (!fit) return null;
+  const mapped = !!engine.plate.canopy;
   const apply = () => {
     if (!fit.model) return;
-    correctTrees(engine.plate.trees, fit.model);
+    const model = mapped ? { ...fit.model, basis: "chiome" as const } : fit.model;
+    correctTrees(engine.plate.trees, model);
     engine.refreshTrees();
-    onTreeModel(fit.model);
+    onTreeModel(model);
     addNote("sistema", "Alberi riportati alla quota del laser", `${fit.model.kind === "locale" ? `Altezza locale entro ${fit.model.radius} m` : "Altezza del luogo"}, da ${fit.n} impronte. Sulle orbite escluse l'errore tipico passa da ${fit.before.typical.toFixed(1)} a ${fit.after!.typical.toFixed(1)} m. Vale per il gruppo di alberi, non per il singolo.`, { instrument: "GEDI", values: { impronte: String(fit.n), prima: `${fit.before.typical.toFixed(1)} m`, dopo: `${fit.after!.typical.toFixed(1)} m` } });
     toast("Alberi corretti: resta la variazione, ridotta.");
   };
@@ -360,7 +362,7 @@ function TreeSection({ engine, expedition, laser, onTreeModel, addNote, toast }:
           </thead>
           <tbody>
             <tr>
-              <td>Come letti dalla lastra</td>
+              <td>{mapped ? "Dalla carta delle chiome" : "Come letti dalla lastra"}</td>
               <td>{fit.before.bias.toFixed(1)} m</td>
               <td>{fit.before.typical.toFixed(1)} m</td>
             </tr>

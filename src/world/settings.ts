@@ -65,6 +65,8 @@ export type Settings = {
   northArrow: boolean;
   gridOverlay: boolean;
   plateOpacity: number;
+  /** Trees checked against the global canopy height map. */
+  canopyMap: boolean;
   demSource: "terrarium" | "copernicus" | "nasadem" | "lidar";
   altEgoHeight: number;
   altEgoShoulders: number;
@@ -136,6 +138,7 @@ export const DEFAULT_SETTINGS: Settings = {
   northArrow: true,
   gridOverlay: false,
   plateOpacity: 1,
+  canopyMap: true,
   demSource: "terrarium",
   altEgoHeight: 1.75,
   altEgoShoulders: 0.45,

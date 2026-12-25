@@ -1,5 +1,5 @@
 import { plateKey, poseFor, shotOf, type PlatePart, type PlatePose, type PlateRef, type PlateVersion, type StereoSummary } from "../core/types.ts";
-import { FOUND_NEEDED, LEAST_PART, type StereoInput, type StereoResult } from "../vision/stereo.ts";
+import { canPlace, LEAST_PART, wholePlate, type StereoInput, type StereoResult } from "../vision/stereo.ts";
 import type { StereoReply } from "../vision/stereoWorker.ts";
 import { api, scaleCanvas } from "../core/api.ts";
 import { fillRing, layOnRoofs } from "../vision/analyze.ts";
@@ -160,7 +160,7 @@ export async function measureStereo(
   const toCell = (ring: number[]) => ring.map((v, i) => (i % 2 ? (v - north) / CELL : (v - west) / CELL));
   const footprints = engine.data.buildings
     .filter((b) => !b.hidden && b.minHeight <= 0)
-    .map((b) => ({ id: b.id, rings: b.rings.map(toCell), storeys: Number.parseFloat(b.tags["building:levels"] ?? "") || null }))
+    .map((b) => ({ id: b.id, rings: b.rings.map(toCell), storeys: Number.parseFloat(b.tags["building:levels"] ?? "") || null, now: b.height }))
     .filter((f) => f.rings[0]!.some((v, i) => i % 2 === 0 && v > 0 && v < w && f.rings[0]![i + 1]! > 0 && f.rings[0]![i + 1]! < h));
   const avoid = new Uint8Array(w * h);
   for (const area of engine.data.waterAreas) fillRing(avoid, { w, h }, area.rings.map(toCell));
@@ -182,10 +182,14 @@ export async function measureStereo(
       const own = rows[i]!.capture;
       // The same mosaic under another release has no contours of its own: those of its twin, with its own date.
       const seam = row.part == null ? undefined : seams[row.seam ? plates.findIndex((plate) => plate.key === row.seam) : i]?.[row.part];
+      // One photograph only if Esri says so of this release and of the others that show the same one.
+      const alike = result.plates.filter((o) => o.key === row.key || o.key === row.twin || o.twin === row.key).map((o) => seams[plates.findIndex((plate) => plate.key === o.key)]);
+      const single = row.part == null && alike.every((contours) => contours?.length === 0);
       const piece = seam && (row.seam ? { capture: { ...own!, date: row.date }, rings: seam.rings } : seam);
       return {
       key: row.key,
       ...(piece ? { part: row.part, piece } : {}),
+      ...(single ? { single } : {}),
       ...(unseen[i] ? { unseen: unseen[i] } : {}),
       ...(piece && same[i]!.length ? { same: same[i] } : {}),
       date: row.date,
@@ -196,7 +200,7 @@ export async function measureStereo(
       groundX: row.shiftX + moved[i]!.x,
       groundZ: row.shiftZ + moved[i]!.z,
       found: row.found,
-      ...(row.found < FOUND_NEEDED ? roofPlace(row.key, poses[i]!) : {}),
+      ...(!wholePlate({ found: row.found, single }) ? roofPlace(row.key, poses[i]!) : {}),
       ratio: row.ratio,
       state: row.state,
       twin: row.twin ? (result.plates.find((o) => o.key === row.twin)?.date ?? null) : null,
@@ -210,6 +214,8 @@ export async function measureStereo(
     floorCount: result.floorCount,
     clear: result.clear,
     sound: result.sound,
+    placed: result.placed,
+    ...(result.borrowed ? { borrowed: true } : {}),
     agree: result.agree,
     scatter: result.scatter,
     reason: result.reason,
@@ -284,12 +290,9 @@ export function removeStereo(engine: Engine) {
   return back;
 }
 
-/** Whether one geometry describes the whole plate, so that its ground can be told from its roofs. */
-export const wholePlate = (row: StereoSummary["plates"][number]) => (row.found ?? 0) >= FOUND_NEEDED;
-
-/** The pose of every plate compared, to be read by from now on. Only what the comparison calls sound. */
+/** The pose of every plate compared, to be read by from now on. Only where the comparison tells the roofs apart. */
 export function stereoPoses(summary: StereoSummary, versions: PlateVersion[]): Record<string, PlatePose> {
-  if (!summary.sound) return {};
+  if (!canPlace(summary)) return {};
   const out: Record<string, PlatePose> = {};
   for (const row of summary.plates) {
     if (row.groundX == null || row.groundZ == null || row.found == null) continue;
@@ -302,7 +305,7 @@ export function stereoPoses(summary: StereoSummary, versions: PlateVersion[]): R
     const ref: PlateRef = { kind: "wayback", release, published: version?.published ?? "", capture: version?.capture ?? null };
     const pose: PlatePose = {
       ...(whole ? { x: row.groundX, z: row.groundZ, leanX: row.leanX, leanZ: row.leanZ, source: "parallasse" } : { x: row.roofX ?? 0, z: row.roofZ ?? 0, leanX: 0, leanZ: 0, source: "tetti" }),
-      detail: `${countPlates(summary)} riprese a confronto, ${Math.round(row.found * 100)}% dei tetti ritrovati al loro posto${others.length ? `; cucita da ${others.length + 1} fotografie, le altre: ${others.map((o) => `${o.date ?? "senza data"} ${Math.round((o.found ?? 0) * 100)}%`).join(", ")}` : (row.unseen ?? 0) >= LEAST_PART ? "; una parte del riquadro viene da un'altra fotografia, fuori dalla zona misurata" : ""}`,
+      detail: `${countPlates(summary)} riprese a confronto, ${Math.round(row.found * 100)}% dei tetti ritrovati al loro posto${summary.borrowed ? "; inclinazione in metri presa dalle altezze in uso" : ""}${others.length ? `; cucita da ${others.length + 1} fotografie, le altre: ${others.map((o) => `${o.date ?? "senza data"} ${Math.round((o.found ?? 0) * 100)}%`).join(", ")}` : (row.unseen ?? 0) >= LEAST_PART ? "; una parte del riquadro viene da un'altra fotografia, fuori dalla zona misurata" : ""}`,
       at: summary.at,
       shot: shotOf(ref.capture),
       ...(whole && others.length ? { parts: others.map((o) => ({ ...o.piece!, x: o.groundX!, z: o.groundZ!, leanX: o.leanX, leanZ: o.leanZ })) } : {}),

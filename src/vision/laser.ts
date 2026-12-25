@@ -274,6 +274,8 @@ export type TreePair = { x: number; z: number; rh98: number; group: string; crow
 
 export type TreeModel = {
   kind: "sito" | "locale";
+  /** The heights it corrects: the plate's own readings when absent, those of the canopy map otherwise. */
+  basis?: "chiome";
   radius: number;
   /** Median crown height as read from the plate, the unit of the damped variation. */
   unit: number;

@@ -19,7 +19,8 @@ export type AnalysisInput = {
   manualSun?: { azimuth: number; altitude: number } | null;
   footprints: Footprint[];
   roads: { pts: number[]; halfWidth: number }[];
-  water: number[][];
+  /** Every water area with its rings: outline first, islands after. */
+  water: number[][][];
   osmTrees: { x: number; y: number; tags: Record<string, string> }[];
   register?: boolean;
   /**
@@ -49,9 +50,10 @@ export type SunReading = {
 /** `atLeast` is the height a shadow stopped by the house opposite still proves: a floor, not a measure. */
 export type HeightReading = { h: number | null; confidence: number; rays: number; atLeast?: number };
 
-export type TreeHeightOrigin = "mappa" | "ombra" | "chioma" | "griglia" | "laser";
+/** `tipica` is the height of trees the canopy map does not see (canopy.ts). */
+export type TreeHeightOrigin = "mappa" | "ombra" | "chioma" | "griglia" | "laser" | "carta delle chiome" | "tipica";
 
-export type TreeReading = { x: number; y: number; r: number; h: number; origin: TreeHeightOrigin; color: [number, number, number]; kind: number; source: "ripresa" | "osm"; species?: string; /** Trunk in pixels, when the map gives it and the plate leans. */ foot?: { x: number; y: number } };
+export type TreeReading = { x: number; y: number; r: number; h: number; origin: TreeHeightOrigin; /** What the plate said, when the canopy map has set the height. */ plateH?: number; color: [number, number, number]; kind: number; source: "ripresa" | "osm" | "carta"; species?: string; /** Trunk in pixels, when the map gives it and the plate leans. */ foot?: { x: number; y: number } };
 
 export type FootprintEvidence = { edge: number; veg: number };
 
@@ -94,6 +96,9 @@ export function leafOn(date: string | null | undefined, lat: number) {
   if (!Number.isFinite(month) || Math.abs(lat) < 23.5) return false;
   return lat > 0 ? month >= 5 && month <= 9 : month >= 11 || month <= 3;
 }
+
+/** Whether they are surely bare: the months they are in leaf on the other side of the equator. April and October count as neither. */
+export const leafOff = (date: string | null | undefined, lat: number) => leafOn(date, -lat);
 
 /** FLAIR class indices as the ONNX model returns them: FLAIR's own numbering minus one. */
 const FLAIR = { building: 0, impervious: 2, water: 4, coniferous: 5, deciduous: 6, brushwood: 7 } as const;
@@ -722,7 +727,7 @@ export function analyzePlate(input: AnalysisInput): AnalysisResult {
   for (const fp of footprints) fillRing(built, grid, fp.rings);
   if (owner) for (let k = 0; k < n; k++) if (owner[k]) built[k] = 1;
   const water = new Uint8Array(n);
-  for (const ring of input.water) fillRing(water, grid, [ring]);
+  for (const rings of input.water) fillRing(water, grid, rings);
 
   markOpenWater(input, water, built, road, texture, lum);
 

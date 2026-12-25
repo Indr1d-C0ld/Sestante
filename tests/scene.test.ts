@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Building, LineFeature } from "../src/field/load.ts";
 import { bayWidth, buildBuildings } from "../src/world/buildings.ts";
-import { junctions, streetOf } from "../src/world/streets.ts";
+import { GROUND_LAYERS } from "../src/world/ground.ts";
+import { pavedArea, pavingNamed, readPavings } from "../src/world/paving.ts";
+import { junctions, layerCode, pavingMap, streetOf } from "../src/world/streets.ts";
 
 const way = (tags: Record<string, string>, pts = [0, 0, 100, 0], width = 6): LineFeature => ({ id: "w", tags, pts, width });
 
@@ -46,7 +48,7 @@ test("every side of a house holds a whole number of bays, so no window meets a c
 
 test("streets: what is drawn follows the tags, and nothing is drawn where the plate knows better", () => {
   const town = streetOf(way({ highway: "residential" }), true)!;
-  assert.equal(town.surface, "asphalt");
+  assert.deepEqual([town.road, town.laid.kind, town.laid.from], [true, "asfalto", "tipo"]);
   assert.ok(town.pavement > 0);
   assert.equal(streetOf(way({ highway: "residential" }), false)!.pavement, 0);
   assert.equal(streetOf(way({ highway: "residential", sidewalk: "no" }), true)!.pavement, 0);
@@ -61,4 +63,36 @@ test("a junction is where three road ends meet, not where a road was split in tw
   const split = [way({ highway: "residential" }, [0, 0, 50, 0]), way({ highway: "residential" }, [50, 0, 100, 0])];
   assert.equal(junctions(split).length, 0);
   assert.equal(junctions([...split, way({ highway: "service" }, [50, 0, 50, 40])]).length, 1);
+});
+
+test("the map's word names the paving, and a word for no paving names none", () => {
+  const cases: [string, boolean, string | null][] = [["sett", true, "selciato"], ["cobblestone:flattened", true, "selciato"], ["unhewn_cobblestone", false, "ciottoli"], ["paving_stones", true, "masselli"], ["paving_stones", false, "lastre"], ["concrete:plates", true, "cemento"], ["fine_gravel", false, "ghiaia"], ["paved", true, null], ["metal_grid", false, null]];
+  for (const [tag, driven, kind] of cases) assert.equal(pavingNamed(tag, driven), kind, tag);
+  // Four bits are all the mask has for the number of a layer.
+  for (const layer of GROUND_LAYERS) assert.ok(layerCode(layer.id) > 0 && layerCode(layer.id) < 16);
+});
+
+test("a silent street asks its own name, then whom it meets, then the box; what is written is never overruled", () => {
+  const written = way({ highway: "residential", name: "Via A", surface: "sett" }, [0, 0, 50, 0]);
+  const sameName = way({ highway: "residential", name: "Via A" }, [300, 0, 350, 0]);
+  const met = way({ highway: "service" }, [50, 0, 50, 40]);
+  const alone = way({ highway: "residential" }, [900, 0, 950, 0]);
+  const footway = way({ highway: "footway" }, [50, 0, 60, 0]);
+  const metal = way({ highway: "residential", name: "Via A", surface: "metal" }, [50, 0, 70, 0]);
+  const read = readPavings([written, sameName, met, alone, footway, metal]);
+  assert.deepEqual(read.get(written), { kind: "selciato", from: "mappa" });
+  assert.deepEqual(read.get(sameName), { kind: "selciato", from: "vicini" });
+  assert.deepEqual(read.get(met), { kind: "selciato", from: "vicini" });
+  for (const line of [alone, footway, metal]) assert.equal(read.has(line), false);
+  const many = Array.from({ length: 10 }, (_, i) => way({ highway: "residential", surface: i < 8 ? "sett" : "asphalt" }, [i * 100, 500, i * 100 + 50, 500]));
+  assert.deepEqual(readPavings([...many, alone]).get(alone), { kind: "selciato", from: "zona" });
+});
+
+test("underfoot: the carriageway lies over the pavement, the pavement over the square", () => {
+  const street = way({ highway: "residential", surface: "sett", "sidewalk:both:surface": "asphalt" }, [0, 0, 100, 0], 6);
+  const square = { id: "q", tags: { place: "square", surface: "paving_stones" }, rings: [[-20, -30, 120, -30, 120, 30, -20, 30]] };
+  assert.equal(pavedArea({ ...square, tags: { place: "square" } }), null);
+  const map = pavingMap([street], [square], true);
+  assert.deepEqual([map.at(50, 1)?.kind, map.at(50, 4)?.kind, map.at(50, 20)?.kind, map.at(50, 80)], ["selciato", "asfalto", "lastre", null]);
+  assert.equal(map.at(50, 4)?.part, "marciapiede");
 });

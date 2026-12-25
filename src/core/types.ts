@@ -17,7 +17,18 @@ export type Capture = {
 /** One of the photographs sewn into a plate, and where the plate shows it: flat rings, metres east and south of the centre of the box. */
 export type PlatePart = { capture: Capture; rings: number[][] };
 
-export type PlateVersion = { release: number; published: string; oldest: string; count: number; capture: Capture | null };
+export type PlateVersion = {
+  release: number;
+  published: string;
+  oldest: string;
+  count: number;
+  capture: Capture | null;
+  /** Esri was asked for the capture and did not answer: `false` when it did, and has none. */
+  unanswered?: boolean;
+};
+
+/** Whether the date of a plate is still to be asked again. */
+export const undated = (row: PlateVersion) => !row.capture && row.unanswered !== false;
 
 export type PlateRef =
   | { kind: "wayback"; release: number; published: string; capture: Capture | null }
@@ -109,6 +120,8 @@ export type StereoSummary = {
     piece?: PlatePart;
     /** Other releases sewn from the same photographs along the same lines, among those the world is using. */
     same?: number[];
+    /** Esri answered that the plate is one photograph here. Absent when it is sewn, when Esri did not answer, and in older measures. */
+    single?: boolean;
     /** Share of the box shown by photographs of the same plate that the measure did not reach. */
     unseen?: number;
     /** Share of the roofs found where that geometry puts them, and where the map lies on the plate's roofs instead. */
@@ -127,6 +140,10 @@ export type StereoSummary = {
   floorCount: number;
   clear: number;
   sound: boolean;
+  /** Whether the plates can be aligned to the ground, even where the heights are not sound. Absent in older measures: as `sound`. */
+  placed?: boolean;
+  /** The metres of the lean come from the heights the world had then. */
+  borrowed?: boolean;
   agree: number;
   scatter: number;
   reason: string | null;

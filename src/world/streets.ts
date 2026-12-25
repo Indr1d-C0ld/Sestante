@@ -1,46 +1,53 @@
 import * as THREE from "three";
-import type { LineFeature, PointFeature } from "../field/load.ts";
+import type { AreaFeature, LineFeature, PointFeature } from "../field/load.ts";
+import { GROUND_LAYERS, type Paving } from "./ground.ts";
+import { CARRIAGE, LOOSE, pavedArea, PavingMap, readPavings, sidewalkPaving, type Laid } from "./paving.ts";
 import { U } from "./shading.ts";
 
 /**
  * Streets as crisp surfaces around the observer. At 0.3 m per pixel a plate cannot show a kerb or a painted line from
- * eye height: here the map's own lines, with their widths, become asphalt, pavements, kerbs and markings. Where a road
- * runs and how it is classed is mapped; what is painted on it and whether it has a pavement is presumed, unless tagged.
+ * eye height: here the map's own lines, with their widths, become carriageways, pavements, kerbs and markings, each in the
+ * material paving.ts reads for it. Where a road runs and how it is classed is mapped; what is painted on it and whether
+ * it has a pavement is presumed, unless tagged.
  */
 
-const CARRIAGE = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "service", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link", "busway", "road"]);
 const WALK = new Set(["footway", "pedestrian", "steps", "path", "cycleway"]);
-const LOOSE = /unpaved|gravel|ground|dirt|earth|grass|sand|mud|compacted|fine_gravel|pebblestone|woodchips/;
 const KERBED = new Set(["primary", "secondary", "tertiary", "unclassified", "residential", "primary_link", "secondary_link", "tertiary_link"]);
 
-export type Street = { pts: number[]; width: number; surface: "asphalt" | "paving"; pavement: number; verge: number; centre: "none" | "dashed" | "lanes"; lanes: number; edges: boolean; zebra: boolean };
+export type Street = { pts: number[]; width: number; road: boolean; laid: Laid; pavement: number; side: Laid; verge: number; centre: "none" | "dashed" | "lanes"; lanes: number; edges: boolean; zebra: boolean };
+
+/** A tunnel is not on the ground, and a bridge has a deck of its own. */
+const offGround = (tags: Record<string, string>) => (tags.tunnel && tags.tunnel !== "no") || (tags.bridge && tags.bridge !== "no");
 
 /** What to draw for a mapped way; null for what the plate should keep showing: tracks, tunnels, bridges, unpaved paths. */
-export function streetOf(line: LineFeature, urban: boolean): Street | null {
+export function streetOf(line: LineFeature, urban: boolean, read?: Laid): Street | null {
   const { tags } = line;
   const kind = tags.highway ?? "";
-  // A bridge has a deck of its own, and a tunnel is not on the ground.
-  if ((tags.tunnel && tags.tunnel !== "no") || (tags.bridge && tags.bridge !== "no") || tags.area === "yes" || line.pts.length < 4) return null;
-  if (LOOSE.test(tags.surface ?? "")) return null;
-  const base = { pts: line.pts, width: line.width, pavement: 0, verge: 0, centre: "none" as const, lanes: 1, edges: false, zebra: false };
+  if (offGround(tags) || tags.area === "yes" || line.pts.length < 4) return null;
+  const laid = read ?? readPavings([line]).get(line);
+  if (laid && LOOSE.has(laid.kind)) return null;
+  const side = sidewalkPaving(tags);
+  const base = { pts: line.pts, width: line.width, road: false, side, pavement: 0, verge: 0, centre: "none" as const, lanes: 1, edges: false, zebra: false };
   if (WALK.has(kind)) {
     if (kind === "path" && !tags.surface) return null;
-    if (tags.footway === "crossing" || tags.cycleway === "crossing" || tags.path === "crossing") return { ...base, width: Math.max(3, line.width), surface: "paving", zebra: true };
+    const own: Laid = laid ?? { kind: kind === "cycleway" ? "asfalto" : "lastre", from: "tipo" };
+    if (tags.footway === "crossing" || tags.cycleway === "crossing" || tags.path === "crossing") return { ...base, laid: own, width: Math.max(3, line.width), zebra: true };
     if (kind === "footway" && !tags.surface && !urban) return null;
-    return { ...base, surface: kind === "cycleway" || tags.surface === "asphalt" ? "asphalt" : "paving" };
+    return { ...base, laid: own };
   }
   if (!CARRIAGE.has(kind)) return null;
   const oneway = tags.oneway === "yes" || tags.oneway === "1" || tags.oneway === "-1" || kind === "motorway";
   const lanes = Number.parseInt(tags.lanes ?? "", 10) || (oneway ? (line.width >= 6.4 ? 2 : 1) : 2);
   const tagged = tags.sidewalk ?? tags["sidewalk:both"] ?? "";
-  const side = /both|left|right|yes/.test(tagged) ? 1.8 : /no|none|separate/.test(tagged) ? 0 : urban && KERBED.has(kind) ? 2.4 : 0;
+  const pavement = LOOSE.has(side.kind) ? 0 : /both|left|right|yes/.test(tagged) ? 1.8 : /no|none|separate/.test(tagged) ? 0 : urban && KERBED.has(kind) ? 2.4 : 0;
   const major = /^(motorway|trunk|primary|secondary|tertiary)$/.test(kind);
   const painted = tags.lane_markings !== "no" && line.width >= 5.4 && (major || (kind === "unclassified" && line.width >= 6));
   return {
     ...base,
-    surface: /paving|sett|cobble/.test(tags.surface ?? "") ? "paving" : "asphalt",
-    pavement: side,
-    verge: side && urban ? 4.5 : 0,
+    road: true,
+    laid: laid ?? { kind: "asfalto", from: "tipo" },
+    pavement,
+    verge: pavement && urban ? 4.5 : 0,
     centre: !painted ? "none" : oneway ? (lanes > 1 ? "lanes" : "none") : lanes > 2 ? "lanes" : "dashed",
     lanes,
     edges: painted && (kind === "motorway" || kind === "trunk" || (!urban && major)),
@@ -87,6 +94,19 @@ function roadAt(lines: LineFeature[], x: number, z: number) {
 const SIZE = 2048;
 /** Side of the square drawn, metres: 11 cm to a pixel. */
 export const SPAN = 224;
+/** Under the mask, at half its scale, two more squares: which layer lies where, and which way its courses run. */
+const LOW = SIZE / 2;
+
+/** Four bits number the layer, one to a colour channel, so that a smoothed edge still reads as one layer or the other. */
+export const layerCode = (kind: Paving) => GROUND_LAYERS.findIndex((layer) => layer.id === kind) + 1;
+const bits = (code: number) => `rgb(${code & 1 ? 255 : 0},${code & 2 ? 255 : 0},${code & 4 ? 255 : 0})`;
+/** What is laid in courses has a direction; the rest keeps to one, or every bend would show a seam. */
+const COURSED: ReadonlySet<Paving> = new Set<Paving>(["lastre", "selciato", "cemento", "masselli", "legno"]);
+/** Twice the angle, since a course has a direction and no sense. */
+const course = (kind: Paving, angle: number) => {
+  const a = COURSED.has(kind) ? 2 * angle : 0;
+  return `rgb(${Math.round(127.5 + 127.5 * Math.cos(a))},${Math.round(127.5 + 127.5 * Math.sin(a))},0)`;
+};
 
 type Box = { x0: number; z0: number; x1: number; z1: number };
 const boxOf = (pts: number[], pad: number): Box => {
@@ -100,7 +120,11 @@ const boxOf = (pts: number[], pad: number): Box => {
   return box;
 };
 
-/** The mask the ground reads: red the carriageway, green the paint, blue what is paved for walking, half blue what may be. */
+/**
+ * The mask the ground reads: red the carriageway, green the paint, blue what is paved for walking, half blue what may be.
+ * Below it, the material of each surface and the direction of its courses, for loose ground and squares too, whose colour
+ * stays the plate's.
+ */
 export class Streets {
   private canvas = document.createElement("canvas");
   private g: CanvasRenderingContext2D;
@@ -108,15 +132,26 @@ export class Streets {
   private streets: (Street & { box: Box })[] = [];
   private zebras: { x: number; z: number; ux: number; uz: number; width: number }[] = [];
   private knots: { x: number; z: number; width: number }[] = [];
+  private grain: { pts: number[]; width: number; kind: Paving; box: Box }[] = [];
+  private squares: { rings: number[][]; kind: Paving; angle: number; box: Box }[] = [];
   private at = { x: Infinity, z: Infinity };
 
-  constructor(lines: LineFeature[], props: PointFeature[], urban: boolean) {
-    this.canvas.width = this.canvas.height = SIZE;
+  constructor(lines: LineFeature[], areas: AreaFeature[], props: PointFeature[], urban: boolean) {
+    this.canvas.width = SIZE;
+    this.canvas.height = SIZE + LOW;
     this.g = this.canvas.getContext("2d", { alpha: false })!;
+    const read = readPavings(lines);
     for (const line of lines) {
-      const street = streetOf(line, urban);
-      if (street) this.streets.push({ ...street, box: boxOf(line.pts, street.width) });
+      const laid = read.get(line);
+      const street = streetOf(line, urban, laid);
+      if (street) this.streets.push({ ...street, box: boxOf(line.pts, street.width / 2 + street.pavement + street.verge) });
+      else if (laid && LOOSE.has(laid.kind) && !offGround(line.tags)) this.grain.push({ pts: line.pts, width: line.width, kind: laid.kind, box: boxOf(line.pts, line.width) });
     }
+    this.squares = areas
+      .map(pavedArea)
+      .filter((area) => area !== null)
+      .sort((a, b) => b.size - a.size)
+      .map((area) => ({ ...area, box: boxOf(area.rings[0]!, 0) }));
     this.knots = junctions(lines);
     const drawn = this.streets.filter((s) => s.zebra);
     for (const prop of props) {
@@ -136,7 +171,7 @@ export class Streets {
 
   /** Redrawn when the eye has moved a sixth of the way to the edge; the shader fades it out before the border. */
   update(x: number, z: number) {
-    if (!this.streets.length || Math.hypot(x - this.at.x, z - this.at.z) < SPAN / 7) return;
+    if (!(this.streets.length || this.grain.length || this.squares.length) || Math.hypot(x - this.at.x, z - this.at.z) < SPAN / 7) return;
     this.at = { x: Math.round(x), z: Math.round(z) };
     this.draw();
     U.uStreetBox.value.set(this.at.x, this.at.z, SPAN);
@@ -148,12 +183,18 @@ export class Streets {
     const k = SIZE / SPAN;
     const half = SPAN / 2;
     const { x: cx, z: cz } = this.at;
-    const here = this.streets.filter((s) => s.box.x1 > cx - half && s.box.x0 < cx + half && s.box.z1 > cz - half && s.box.z0 < cz + half);
+    const near = ({ box }: { box: Box }) => box.x1 > cx - half && box.x0 < cx + half && box.z1 > cz - half && box.z0 < cz + half;
+    const here = this.streets.filter(near);
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalCompositeOperation = "source-over";
     g.fillStyle = "#000";
-    g.fillRect(0, 0, SIZE, SIZE);
+    g.fillRect(0, 0, SIZE, SIZE + LOW);
+    this.lay(here, this.grain.filter(near), this.squares.filter(near));
     // World metres, x east and z south, straight onto the canvas.
+    g.save();
+    g.beginPath();
+    g.rect(0, 0, SIZE, SIZE);
+    g.clip();
     g.setTransform(k, 0, 0, k, (half - cx) * k, (half - cz) * k);
     g.globalCompositeOperation = "lighten";
     g.lineJoin = "round";
@@ -187,8 +228,8 @@ export class Streets {
     // Fainter, the strip up to the house fronts: paved too, unless the plate shows it planted.
     for (const s of here) if (s.verge) stroke(s.pts, s.width + (s.pavement + s.verge) * 2, "#00006e");
     for (const s of here) if (s.pavement) stroke(s.pts, s.width + s.pavement * 2, "#00f");
-    for (const s of here) if (!s.zebra && s.surface === "paving") stroke(s.pts, s.width, "#00f");
-    for (const s of here) if (s.surface === "asphalt") stroke(s.pts, s.width, "#f00");
+    for (const s of here) if (!s.zebra && !s.road) stroke(s.pts, s.width, "#00f");
+    for (const s of here) if (s.road) stroke(s.pts, s.width, "#f00");
     for (const s of here) {
       if (s.centre === "dashed") stroke(s.pts, 0.13, "#0f0", "butt", [3, 4.5]);
       if (s.centre === "lanes") for (let i = 1; i < s.lanes; i++) stroke(s.pts, 0.13, "#0f0", "butt", [3, 4.5], -s.width / 2 + (s.width / s.lanes) * i);
@@ -211,6 +252,64 @@ export class Streets {
       stroke([q.x - q.uz * -h, q.z - q.ux * h, q.x - q.uz * h, q.z + q.ux * h], 3.2, "#0f0", "butt", [0.5, 0.5]);
     }
     g.setLineDash([]);
+    g.restore();
+  }
+
+  /**
+   * The two lower squares, drawn in the order the mask resolves: strips to the fronts, squares, pavements, ways, roads.
+   * Three passes: three bits of the material; its direction, spread a little past its edge so that the blurred rim of a
+   * stroke falls outside it; the fourth bit, in the direction's spare channel.
+   */
+  private lay(here: Street[], grain: { pts: number[]; width: number; kind: Paving }[], squares: { rings: number[][]; kind: Paving; angle: number }[]) {
+    const { g } = this;
+    const k = LOW / SPAN;
+    const half = SPAN / 2;
+    g.lineCap = g.lineJoin = "round";
+    for (const pass of ["layer", "course", "high"] as const) {
+      const left = pass === "layer" ? 0 : LOW;
+      g.save();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.beginPath();
+      g.rect(left, SIZE, LOW, LOW);
+      g.clip();
+      g.setTransform(k, 0, 0, k, left + (half - this.at.x) * k, SIZE + (half - this.at.z) * k);
+      const ink = (kind: Paving, angle: number) => {
+        const code = layerCode(kind);
+        if (pass === "high") g.globalCompositeOperation = code & 8 ? "lighten" : "multiply";
+        return pass === "layer" ? bits(code) : pass === "course" ? course(kind, angle) : code & 8 ? "#00f" : "#ff0";
+      };
+      const strip = (pts: number[], width: number, kind: Paving) => {
+        g.lineWidth = width + (pass === "course" ? 0.6 : 0);
+        const turns = pass === "course" && COURSED.has(kind);
+        g.beginPath();
+        for (let i = 0; i + 3 < pts.length; i += 2) {
+          if (turns) g.beginPath();
+          if (turns || i === 0) g.moveTo(pts[i]!, pts[i + 1]!);
+          g.lineTo(pts[i + 2]!, pts[i + 3]!);
+          if (!turns) continue;
+          g.strokeStyle = ink(kind, Math.atan2(pts[i + 3]! - pts[i + 1]!, pts[i + 2]! - pts[i]!));
+          g.stroke();
+        }
+        if (turns) return;
+        g.strokeStyle = ink(kind, 0);
+        g.stroke();
+      };
+      for (const s of here) if (s.verge) strip(s.pts, s.width + (s.pavement + s.verge) * 2, s.side.kind);
+      for (const a of squares) {
+        g.fillStyle = ink(a.kind, a.angle);
+        g.beginPath();
+        for (const ring of a.rings) {
+          for (let i = 0; i < ring.length; i += 2) if (i === 0) g.moveTo(ring[0]!, ring[1]!); else g.lineTo(ring[i]!, ring[i + 1]!);
+          g.closePath();
+        }
+        g.fill("evenodd");
+      }
+      for (const s of grain) strip(s.pts, s.width, s.kind);
+      for (const s of here) if (s.pavement) strip(s.pts, s.width + s.pavement * 2, s.side.kind);
+      for (const s of here) if (!s.zebra && !s.road) strip(s.pts, s.width, s.laid.kind);
+      for (const s of here) if (s.road) strip(s.pts, s.width, s.laid.kind);
+      g.restore();
+    }
   }
 
   dispose() {
@@ -218,4 +317,23 @@ export class Streets {
     U.uStreet.value = null;
     U.uStreetBox.value.set(0, 0, 0);
   }
+}
+
+/** The same reading for the instruments and for the sound of a step, whichever engine draws. */
+export function pavingMap(lines: LineFeature[], areas: AreaFeature[], urban: boolean) {
+  const map = new PavingMap();
+  const read = readPavings(lines);
+  for (const line of lines) {
+    if (offGround(line.tags) || line.tags.area === "yes") continue;
+    const laid = read.get(line);
+    const street = streetOf(line, urban, laid);
+    if (street?.pavement) map.add(line, street.side, street.width + street.pavement * 2, "marciapiede");
+    if (street && !street.zebra) map.add(line, street.laid, street.width, street.road ? "carreggiata" : "percorso");
+    else if (!street && laid && laid.from !== "zona") map.add(line, laid, line.width, CARRIAGE.has(line.tags.highway ?? "") ? "carreggiata" : "percorso");
+  }
+  for (const area of areas) {
+    const paved = pavedArea(area);
+    if (paved) map.addArea(area, paved.kind, paved.size);
+  }
+  return map;
 }

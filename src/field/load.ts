@@ -2,7 +2,8 @@ import { fillGaps as closeGaps } from "../vision/lidar.ts";
 import { api, scaleCanvas, stitchPlate } from "../core/api.ts";
 import { bestZoom, pointInRing, Projection, ringArea, type Bbox } from "../core/geo.ts";
 import { piecesOf, poseFor, type FieldSpec, type PlatePose, type PlateRef, type TerrainShift } from "../core/types.ts";
-import type { AnalysisInput, AnalysisResult, Footprint, TreeHeightOrigin } from "../vision/analyze.ts";
+import { fillRing, leafOff, type AnalysisInput, type AnalysisResult, type Footprint, type TreeHeightOrigin } from "../vision/analyze.ts";
+import { checkTrees, type CanopyCheck, type CanopyMap } from "../vision/canopy.ts";
 import type { WorkerReply } from "../vision/worker.ts";
 import { aboveLevels, STOREY_MIN, storeyHeight } from "../core/storeys.ts";
 import { nearRectangle, presumedRise, presumePitched, steepShape, type RoofGrid } from "../core/roofs.ts";
@@ -66,7 +67,7 @@ export type Building = {
 export type LineFeature = { id: string; tags: Record<string, string>; pts: number[]; width: number };
 export type AreaFeature = { id: string; tags: Record<string, string>; rings: number[][] };
 export type PointFeature = { id: string; tags: Record<string, string>; x: number; z: number };
-export type TreeInstance = { x: number; z: number; r: number; h: number; origin?: TreeHeightOrigin; rawH?: number; color: [number, number, number]; kind: number; source: string; species?: string };
+export type TreeInstance = { x: number; z: number; r: number; h: number; origin?: TreeHeightOrigin; plateH?: number; rawH?: number; color: [number, number, number]; kind: number; source: string; species?: string };
 
 export type TerrainData = { size: number; spacing: number; heights: Float32Array; min: number; max: number };
 export type FarField = { size: number; span: number; heights: Float32Array; plate: HTMLCanvasElement; attribution: string };
@@ -77,6 +78,8 @@ export type PlateState = {
   analysis: AnalysisResult;
   trees: TreeInstance[];
   masses: Building[];
+  /** What the canopy height map changed, and the day of its pictures; absent when it was not read. */
+  canopy?: (CanopyCheck & { date: string | null }) | null;
 };
 
 export type LiveWeather = {
@@ -276,7 +279,7 @@ export async function interpretPlate(
     projection: Projection;
     footprints: Footprint[];
     roads: AnalysisInput["roads"];
-    water: number[][];
+    water: number[][][];
     osmTrees: AnalysisInput["osmTrees"];
     pxScale: number;
     grid: { width: number; height: number; mpp: number };
@@ -288,6 +291,8 @@ export async function interpretPlate(
     bodies: { rings: number[][]; h: number; owner: number }[];
     /** The map is the reference: a plate without a pose is read as it is, and does not move it. */
     still: boolean;
+    /** The global canopy height map over the box, when wanted and within reach. */
+    canopy: CanopyMap | null;
   },
 ): Promise<PlateState> {
   const { projection: p, grid } = ctx;
@@ -319,12 +324,14 @@ export async function interpretPlate(
   });
   const offX = p.halfX;
   const offZ = p.halfZ;
-  const trees: TreeInstance[] = analysis.trees.map((tree) => ({
+  const checked = ctx.canopy ? checkTrees(analysis.trees, ctx.canopy, { leafless: leafOff(capture?.date, p.lat0), blocked: blockedOn(ctx.canopy, ctx, analysis.registration) }) : null;
+  const trees: TreeInstance[] = (checked?.trees ?? analysis.trees).map((tree) => ({
     x: tree.x - offX,
     z: tree.y - offZ,
     r: tree.r,
     h: tree.h,
     origin: tree.origin,
+    plateH: tree.plateH,
     color: tree.color,
     kind: tree.kind,
     source: tree.source,
@@ -356,7 +363,27 @@ export async function interpretPlate(
       shadowHeight: mass.h,
     } satisfies Building;
   });
-  return { ref, canvas, analysis, trees, masses };
+  return { ref, canvas, analysis, trees, masses, canopy: checked && { ...checked.check, date: ctx.canopy!.date } };
+}
+
+/** Cells of the canopy map under a building or on water, where the map stands in this plate's frame. */
+function blockedOn(map: CanopyMap, ctx: { footprints: Footprint[]; water: number[][][]; grid: { mpp: number } }, shift: AnalysisResult["registration"]) {
+  const blocked = new Uint8Array(map.cells.length);
+  const [dx, dy] = shift.applied ? [shift.dx, shift.dy] : [0, 0];
+  const toCells = (ring: number[]) => ring.map((v, i) => (i % 2 ? (v * ctx.grid.mpp + dy) / map.cellZ : (v * ctx.grid.mpp + dx) / map.cellX));
+  const grid = { w: map.cols, h: map.rows };
+  for (const footprint of ctx.footprints) fillRing(blocked, grid, footprint.rings.map(toCells));
+  for (const rings of ctx.water) fillRing(blocked, grid, rings.map(toCells));
+  return blocked;
+}
+
+/** A metre a cell; coarser only on boxes over four kilometres. */
+async function loadCanopy(bbox: Bbox, projection: Projection): Promise<CanopyMap | null> {
+  const cell = Math.max(1, (Math.max(projection.halfX, projection.halfZ) * 2) / 4096);
+  const cols = Math.max(16, Math.round((projection.halfX * 2) / cell));
+  const rows = Math.max(16, Math.round((projection.halfZ * 2) / cell));
+  const read = await api.canopy(bbox, cols, rows).catch(() => null);
+  return read && { ...read, cols, rows, cellX: (projection.halfX * 2) / cols, cellZ: (projection.halfZ * 2) / rows };
 }
 
 function sampleTerrarium(bitmaps: Map<string, ImageData>, z: number, lat: number, lon: number) {
@@ -523,9 +550,12 @@ async function otherDemGrid(projection: Projection, size: number, spacing: numbe
   return { heights: out, holes };
 }
 
-export async function loadField(spec: FieldSpec, onStep: (text: string) => void, knownCanvas?: HTMLCanvasElement, demSource: "terrarium" | "copernicus" | "nasadem" | "lidar" = "terrarium", terrainShift: TerrainShift | null = null, roofs: Record<string, number[]> = {}): Promise<{ data: FieldData; rereadCtx: Parameters<typeof interpretPlate>[2] }> {
+export async function loadField(spec: FieldSpec, onStep: (text: string) => void, knownCanvas?: HTMLCanvasElement, demSource: "terrarium" | "copernicus" | "nasadem" | "lidar" = "terrarium", terrainShift: TerrainShift | null = null, roofs: Record<string, number[]> = {}, canopyMap = true): Promise<{ data: FieldData; rereadCtx: Parameters<typeof interpretPlate>[2] }> {
   const projection = new Projection(spec.bbox);
   const log: string[] = [];
+
+  // Asked first and awaited last: the canopy map is the slowest answer the first time, and the rest does not need it.
+  const canopyAsked = canopyMap ? loadCanopy(spec.bbox, projection) : null;
 
   onStep("Leggo le quote del terreno");
   const span = Math.max(projection.halfX, projection.halfZ) * 2;
@@ -727,7 +757,7 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
   const roads = highways
     .filter((road) => !["footway", "path", "steps", "cycleway", "track", "corridor", "proposed", "construction"].includes(road.tags.highway ?? "") && road.tags.tunnel !== "yes")
     .map((road) => ({ pts: toPx(road.pts), halfWidth: road.width / 2 / grid.mpp }));
-  const waterPx = [...waterAreas.flatMap((area) => area.rings)].map(toPx);
+  const waterPx = waterAreas.map((area) => area.rings.map(toPx));
 
   // Terrain: SRTM is a surface model, so a city's roofs show through as bumps: smooth harder where it is built.
   const built = new Float32Array(size * size);
@@ -787,6 +817,9 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
     owner: item.isPart ? outlines.findIndex((row) => inside(item.rings[0]!, row.rings[0]!)) : outlines.indexOf(item),
   }));
 
+  if (canopyAsked) onStep("Leggo la carta mondiale delle chiome");
+  const canopy = await canopyAsked;
+
   // Once any plate has a pose the map is the reference, and stays still.
   const still = Object.keys(spec.poses ?? {}).length > 0;
   const context = {
@@ -803,6 +836,7 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
     poseOf: (ref: PlateRef) => poseFor(spec, ref),
     bodies,
     still,
+    canopy,
   };
   const plate = await interpretPlate(spec.plate, canvas, context);
   const reading = plate.analysis;
@@ -810,6 +844,10 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
   const pose = context.poseOf(plate.ref);
   if (pose?.source === "tetti") log.push(`Questa ripresa non ha una sola geometria (${pose.detail}): resta appoggiata ai tetti, e il suo suolo può stare qualche metro fuori posto.`);
   else if (pose) log.push(`Ripresa letta ${Math.hypot(pose.x, pose.z).toFixed(1)} m più in là, dove il suo suolo combacia con la mappa (${pose.source}). La striscia di suolo coperta dagli edifici inclinati, ${reading.stats.hiddenGround ?? 0} m², è ricostruita dai dintorni.`);
+  if (plate.canopy) {
+    const { measured, removed, added, date } = plate.canopy;
+    log.push(`Alberi confrontati con la carta mondiale delle chiome${date ? ` (immagini del ${date.slice(0, 4)})` : ""}: ${measured} altezze, ${removed} chiome lette dalla lastra tolte perché la carta non vede nulla in piedi${added ? `, ${added} aggiunte che la lastra, senza foglie, non mostra` : ""}.`);
+  } else if (canopyMap) log.push("Carta mondiale delle chiome non raggiunta: gli alberi restano come letti dalla lastra.");
   if (shift.applied) log.push(`Mappa e lastra co-registrate: spostamento ${shift.dx.toFixed(1)} m E, ${(-shift.dy).toFixed(1)} m N.`);
 
   const applyShift = (ring: number[]) => {
@@ -958,7 +996,7 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
       barriers: bundle.barriers.map((feature) => shiftLine(lineOf(feature, 0.3))),
       waterLines: waterLines.map(shiftLine),
       waterAreas,
-      landcover: bundle.landcover.map((feature) => ({ id: feature.id, tags: feature.tags, rings: (feature.rings ?? []).map(toFlat) })),
+      landcover: bundle.landcover.map((feature) => ({ id: feature.id, tags: feature.tags, rings: (feature.rings ?? []).map(toFlat).map(applyShift) })),
       structures: bundle.structures.map((feature) => ({ id: feature.id, tags: feature.tags, rings: (feature.rings ?? []).map(toFlat).map(applyShift) })),
       props: bundle.props.map(pointOf).map(shiftPoint).filter((prop) => inBox(prop.x, prop.z)),
       places: bundle.places.map(pointOf).map(shiftPoint),

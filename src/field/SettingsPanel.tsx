@@ -261,7 +261,7 @@ export function SettingsPanel({ engine, settings, onChange, onClose, onShotDay, 
                     <Slider label="Raggi di sole" note="Fra ciò che copre il disco" value={settings.shafts} min={0} max={1.5} step={0.05} onChange={(v) => set("shafts", v)} />
                     <Check label="Antialiasing temporale" note="Bordi puliti: somma i fotogrammi vicini" value={settings.antialias} onChange={(v) => set("antialias", v)} />
                     <Slider label="Nitidezza" value={settings.sharpness} min={0} max={1} step={0.05} onChange={(v) => set("sharpness", v)} />
-                    <Check label="Strade dalla mappa" note="Asfalto, marciapiedi e segnaletica vicino a te: il tracciato è mappato, la segnaletica presunta" value={settings.streets} onChange={(v) => set("streets", v)} />
+                    <Check label="Strade dalla mappa" note="Fondo, marciapiedi e segnaletica vicino a te: tracciato e tipo di fondo vengono dalla mappa, o dalle vie vicine dove tace; la segnaletica è presunta" value={settings.streets} onChange={(v) => set("streets", v)} />
                     <label className="setting">
                       <span>Gradazione</span>
                       <select value={settings.look} onChange={(e) => set("look", e.target.value as Settings["look"])}>
@@ -303,6 +303,7 @@ export function SettingsPanel({ engine, settings, onChange, onClose, onShotDay, 
                 <Check label="Corpi dedotti dalla ripresa" note="Dove un tetto e un'ombra ci sono ma la mappa tace" value={settings.showMasses} onChange={(v) => set("showMasses", v)} />
                 <Check label="Alberi" value={settings.showTrees} onChange={(v) => set("showTrees", v)} />
                 <Slider label="Densità alberi" value={settings.treeDensity} min={0.1} max={1} step={0.05} format={(v) => `${(v * 100).toFixed(0)} %`} onChange={(v) => set("treeDensity", v)} />
+                <Check label="Alberi dalla carta delle chiome" note="Altezze, alberi falsi e alberi mancanti confrontati con la carta mondiale delle chiome a 1 m (Meta e WRI, immagini 2016–2020). Vale dalla prossima discesa" value={settings.canopyMap} onChange={(v) => set("canopyMap", v)} />
                 <Slider label="Raggio chiome fini" value={settings.treeNear} min={20} max={300} step={10} format={(v) => `${v} m`} onChange={(v) => set("treeNear", v)} />
                 <Slider label="Erba" value={settings.grass} min={0} max={1} step={0.05} format={(v) => `${(v * 100).toFixed(0)} %`} onChange={(v) => set("grass", v)} />
                 <Check label="Arredi" note="Lampioni, panchine, monumenti, pali" value={settings.showProps} onChange={(v) => set("showProps", v)} />

@@ -4,7 +4,7 @@ import { measureLeg, SURVEY_CLASSES } from "../core/fieldwork.ts";
 import { compassName, formatLatLon } from "../core/geo.ts";
 import { sunPosition } from "../core/solar.ts";
 import { moveMarks, plateShift } from "../core/move.ts";
-import { leanOf, plateLabel, poseFor, type Expedition, type FieldSpec, type Hypothesis, type MapOverlay, type Note, type NoteKind, type PhotoPlacement, type Pin, type PlatePart, type PlatePose, type PlateRef, type PlateVersion, type SavedStudy } from "../core/types.ts";
+import { leanOf, plateLabel, poseFor, undated, type Expedition, type FieldSpec, type Hypothesis, type MapOverlay, type Note, type NoteKind, type PhotoPlacement, type Pin, type PlatePart, type PlatePose, type PlateRef, type PlateVersion, type SavedStudy } from "../core/types.ts";
 import type { ShadowPlate } from "../vision/shadowTest.ts";
 import { Engine, type Snapshot } from "../world/engine.ts";
 import { probeGpu } from "../world/gpuProbe.ts";
@@ -25,6 +25,7 @@ import { absentIds, applyLaser, applyStrata, assessWorld, correctTrees, heightEr
 import { crownVolume, formatRange, formatVolume } from "../vision/volume.ts";
 import type { LaserAssessment } from "../vision/laser.ts";
 import { SourcesPanel } from "./SourcesPanel.tsx";
+import { PAVING_SOURCES, pavingName } from "../world/paving.ts";
 import { PROVENANCE_LEGEND } from "../world/shading.ts";
 import { JournalPanel } from "./Journal.tsx";
 import { interpretPlate, loadField, readPlate, type Building, type FieldData } from "./load.ts";
@@ -200,7 +201,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
         const blob = await canvasBlob(canvas, "image/jpeg", 0.95);
         spec.plate.url = await api.uploadMedia(spec.id, blob, "jpg");
       }
-      const { data, rereadCtx } = await loadField(spec, (text) => live && setSteps((rows) => (rows[rows.length - 1] === text || /^Sviluppo la lastra: /.test(rows[rows.length - 1] ?? "") ? [...rows.slice(0, /^Sviluppo la lastra: /.test(rows[rows.length - 1] ?? "") ? -1 : rows.length), text] : [...rows, text]).slice(-9)), canvas, loadSettings().demSource, initial.terrainShift ?? null, initial.stereo?.applied ? initial.stereo.heights : {});
+      const { data, rereadCtx } = await loadField(spec, (text) => live && setSteps((rows) => (rows[rows.length - 1] === text || /^Sviluppo la lastra: /.test(rows[rows.length - 1] ?? "") ? [...rows.slice(0, /^Sviluppo la lastra: /.test(rows[rows.length - 1] ?? "") ? -1 : rows.length), text] : [...rows, text]).slice(-9)), canvas, loadSettings().demSource, initial.terrainShift ?? null, initial.stereo?.applied ? initial.stereo.heights : {}, loadSettings().canopyMap);
       if (!live) return;
       setSteps((rows) => [...rows, "Costruisco il mondo"].slice(-9));
       await new Promise((resolve) => setTimeout(resolve, 30));
@@ -287,7 +288,14 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
       const fromStudio = [...findings, ...(initial.studioFindings ?? []).filter((row) => !findings.some((item) => item.title === row.title))];
       for (const finding of fromStudio) addNote("confronto", finding.title, finding.text, {}, true);
       if (initial.studioFindings?.length) updateExpedition((e) => ({ ...e, studioFindings: undefined }));
-      api.versions(data.projection.lat0, data.projection.lon0, Math.min(17, spec.zoom)).then((rows) => live && setVersions(rows)).catch(() => undefined);
+      const askVersions = (insist: boolean) => api.versions(data.projection.lat0, data.projection.lon0, Math.min(17, spec.zoom), insist);
+      void askVersions(false)
+        .then((rows) => {
+          if (live) setVersions(rows);
+          // Plates without a date take no part in any comparison: what Esri did not say is worth a second question.
+          return live && rows.some(undated) ? askVersions(true).then((again) => live && setVersions(again)) : undefined;
+        })
+        .catch(() => undefined);
       askSeams(engine, data.plate.ref);
       setReady(true);
     })().catch((e: Error) => {
@@ -458,8 +466,9 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
           ["Altezza stimata", `${t.h.toFixed(1)} m`],
           ["Raggio chioma", `${t.r.toFixed(1)} m`],
           ["Volume chioma", `circa ${formatVolume(crownVolume(t.r, t.h).value)}, solo ordine di grandezza`],
-          ["Fonte", t.origin === "laser" ? "rilievo laser, punto più alto sotto la chioma" : t.origin === "mappa" ? "altezza scritta sulla mappa" : t.rawH != null ? "quota locale delle chiome, dal laser GEDI" : t.origin === "ombra" ? "ombra sulla lastra, poco attendibile" : t.source === "osm" ? "albero mappato, altezza dalla chioma" : "dimensione della chioma, poco attendibile"],
-          ...(t.rawH != null ? ([["Letta dalla lastra", `${t.rawH.toFixed(1)} m`]] as [string, string][]) : []),
+          ["Fonte", t.origin === "laser" ? "rilievo laser, punto più alto sotto la chioma" : t.origin === "mappa" ? "altezza scritta sulla mappa" : t.rawH != null ? "quota locale delle chiome, dal laser GEDI" : t.origin === "carta delle chiome" ? "carta mondiale delle chiome (Meta e WRI), corretta sui rilievi laser" : t.origin === "tipica" ? "altezza tipica: la carta delle chiome qui non vede nulla" : t.origin === "ombra" ? "ombra sulla lastra, poco attendibile" : t.source === "osm" ? "albero mappato, altezza dalla chioma" : "dimensione della chioma, poco attendibile"],
+          ...(t.plateH != null || t.rawH != null ? ([["Letta dalla lastra", `${(t.plateH ?? t.rawH!).toFixed(1)} m`]] as [string, string][]) : []),
+          ...(t.source === "carta" ? ([["Presenza", "solo sulla carta delle chiome: la lastra è senza foglie e non lo mostra"]] as [string, string][]) : []),
         ],
         note: `Albero: ${t.h.toFixed(1)} m, chioma ${(t.r * 2).toFixed(1)} m.`,
       });
@@ -472,14 +481,17 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
     }
     const { lat, lon } = engine.data.projection.toLatLon(hit.x, hit.z);
     const near = engine.data.places.map((place) => ({ place, d: Math.hypot(place.x - hit.x, place.z - hit.z) })).sort((a, b) => a.d - b.d)[0];
+    const laid = engine.paving?.at(hit.x, hit.z) ?? null;
     setInfo({
-      title: "Terreno",
+      title: laid?.tags.name ?? "Terreno",
       rows: [
+        ...(laid ? ([["Fondo", pavingName(laid.kind)], ["Fonte del fondo", `${PAVING_SOURCES[laid.from]}${laid.from === "mappa" && laid.part !== "marciapiede" ? ` (surface=${laid.tags.surface})` : ""}`]] as [string, string][]) : []),
         ["Posizione", formatLatLon(lat, lon)],
         ["Quota", `${hit.y.toFixed(1)} m`],
         ["Luogo più vicino", near ? `${near.place.tags.name} (${near.d.toFixed(0)} m)` : "—"],
       ],
-      note: `Terreno a quota ${hit.y.toFixed(1)} m.`,
+      ...(laid ? { tags: laid.tags } : {}),
+      note: `${laid?.tags.name ? `${laid.tags.name}: ` : ""}${laid ? `${pavingName(laid.kind)}, ${PAVING_SOURCES[laid.from]}` : "Terreno"}, quota ${hit.y.toFixed(1)} m.`,
     });
   }, []);
 

@@ -1,12 +1,13 @@
 import * as THREE from "three";
 import { probeGpu } from "./gpuProbe.ts";
 import { MeshBasicNodeMaterial, MeshStandardNodeMaterial, WebGPURenderer } from "three/webgpu";
-import { abs, attribute, cameraPosition, cameraViewMatrix, dot, float, Fn, int, max, mix, normalView, normalWorld, normalWorldGeometry, positionWorld, pow, select, smoothstep, texture, uniform, vec2, vec3, vec4, step } from "three/tsl";
+import { abs, attribute, cameraPosition, cameraViewMatrix, dot, float, floor, Fn, int, max, mix, normalView, normalWorld, normalWorldGeometry, positionWorld, pow, select, smoothstep, texture, uniform, vec2, vec3, vec4, step, uniformArray } from "three/tsl";
 import { CSMShadowNode } from "three/addons/csm/CSMShadowNode.js";
 import { buildingLayers, PORTED, projectPhoto, weatherize } from "./gpuMaterials.ts";
 import { GpuPost, type FrameLook } from "./gpuPost.ts";
 import { GpuSky } from "./gpuSky.ts";
 import { GROUND_LAYERS } from "./ground.ts";
+import { LOOSE } from "./paving.ts";
 import { U } from "./shading.ts";
 
 /**
@@ -254,11 +255,10 @@ export class GpuView {
     return { albedo: select(inside, c, far), cls: b.sample("uClass", uv), inside };
   }
 
-  /** The ground: the plate with its shadows lifted, the procedural grain near the eye, water darker and glossy. */
   /**
    * The ground of terrain.ts: the plate with its shadows lifted; the procedural tones within 240 m; within 70 m the four
    * ground layers (asphalt, slabs, earth, lawn) chosen by the plate's classes; small bumps in the normal; water dark,
-   * glossy and rippling. Photo projection and provenance colouring not yet.
+   * glossy and rippling. Over it, only here, the streets of the map, each in the material and the direction it is laid.
    */
   groundMaterial() {
     const b = this.bridge;
@@ -299,29 +299,62 @@ export class GpuView {
     const place = b.value("uStreetBox");
     const from = xz.sub(place.xy).div(max(place.z, 1));
     const reach = float(1).sub(smoothstep(0.4, 0.49, max(abs(from.x), abs(from.y)))).mul(step(1, place.z)).mul(float(1).sub(smoothstep(60, 105, dist))).mul(b.value("uStreetMix"));
-    const drawn = b.sample("uStreet", from.add(0.5));
+    // The mask fills the upper two thirds of its texture; below it, side by side, the materials and their directions.
+    const upper = (p: Any) => b.sample("uStreet", vec2(p.x, p.y.min(0.999).mul(2 / 3)));
+    const drawn = upper(from.add(0.5));
+    const low = vec2(from.x.add(0.5).clamp(0.002, 0.998).mul(0.5), from.y.add(0.5).clamp(0.002, 0.998).div(3).add(2 / 3));
+    const said = b.sample("uStreet", low, float(-1));
+    const high = b.sample("uStreet", low.add(vec2(0.5, 0)), float(-1)).b;
+    const code = step(0.5, said.r).add(step(0.5, said.g).mul(2)).add(step(0.5, said.b).mul(4)).add(step(0.5, high).mul(8));
+    // A direction half way between two is neither: it is read from one texel, never blended.
+    const cells = vec2(2048, 3072);
+    const laying = b.sample("uStreet", floor(low.add(vec2(0.5, 0)).mul(cells)).add(0.5).div(cells));
     const road = smoothstep(0.35, 0.65, drawn.r).mul(reach);
     const walk = max(smoothstep(0.55, 0.75, drawn.b), smoothstep(0.2, 0.36, drawn.b).mul(smoothstep(0.35, 0.65, veg).oneMinus())).mul(reach).mul(smoothstep(0.35, 0.65, drawn.r).oneMinus());
     const kerb = smoothstep(0.02, 0.4, drawn.r).mul(smoothstep(0.98, 0.6, drawn.r)).mul(smoothstep(0.3, 0.7, drawn.b)).mul(reach);
     const laid = road.add(walk).min(1);
-    const wRoad = mix(smoothstep(0.55, 0.85, paved).mul(veg.oneMinus()), road, laid);
-    const wHard = mix(smoothstep(0.2, 0.4, paved).mul(smoothstep(0.55, 0.85, paved).oneMinus()).mul(veg.oneMinus()), walk, laid);
-    const wGreen = veg.mul(laid.oneMinus());
-    const wEarth = max(float(1).sub(wRoad).sub(wHard).sub(wGreen), 0).mul(laid.oneMinus());
+    // What the map names lies over what the plate's classes suggest. Where nothing is drawn only its grain does, under the
+    // plate's colour; but a paved square shaded by crowns, which the plate shows green, is stone beneath them.
+    const kind = mix(step(road, walk), code.sub(1), step(0.5, code)).toVar() as Any;
+    const named = step(0.5, code).mul(reach);
+    const FIRM = GROUND_LAYERS.map((l) => (LOOSE.has(l.id) ? 0 : 1));
+    const firm = (uniformArray(FIRM, "float") as Any).element(int(kind)).mul(named).mul(smoothstep(0.35, 0.65, cls.g).oneMinus());
+    const over = max(max(laid, firm), named.mul(max(smoothstep(0.35, 0.65, veg).oneMinus(), step(2.5, kind).mul(step(kind, 3.5)))));
+    const seen = albedo as Any;
+    const greenness = seen.g.mul(2).sub(seen.r).sub(seen.b).div(max(seen.r.add(seen.g).add(seen.b), 0.001));
+    const stone = max(laid, firm.mul(max(smoothstep(0.35, 0.65, cls.r), smoothstep(0.05, 0.14, greenness))));
+    const LAYER_TONE = uniformArray(GROUND_LAYERS.map((l) => new THREE.Vector4(...l.tone)), "vec4");
+    const LAYER_TINT = uniformArray(GROUND_LAYERS.map((l) => new THREE.Vector4(...l.tint, l.tile)), "vec4");
+    const tone = (LAYER_TONE as Any).element(int(kind)).toVar();
+    const tint = (LAYER_TINT as Any).element(int(kind)).toVar();
+    // Half the doubled angle: the way the street runs. Courses lie across it.
+    const twice = laying.rg.mul(2).sub(1) as Any;
+    const c2 = twice.x.div(max(twice.length(), 0.001));
+    const run = vec2(c2.add(1).div(2).max(0).sqrt(), c2.oneMinus().div(2).max(0).sqrt().mul(step(0, twice.y).mul(2).sub(1))).toVar();
+    const across = vec2(run.y.negate(), run.x);
+    const turned = (p: Any) => vec2(dot(p, across), dot(p, run));
+    const wRoad = smoothstep(0.55, 0.85, paved).mul(veg.oneMinus());
+    const wHard = smoothstep(0.2, 0.4, paved).mul(smoothstep(0.55, 0.85, paved).oneMinus()).mul(veg.oneMinus());
+    const wGreen = veg;
+    const wEarth = max(float(1).sub(wRoad).sub(wHard).sub(wGreen), 0);
     // The plate still sets the tone, read wide so that cars and shadows melt into it.
     const wide = dot(this.plateAlbedo(xz, float(5), true).albedo as Any, vec3(0.3, 0.55, 0.15)) as Any;
     const worn = nB.mul(0.24).add(nC.mul(0.16)).add(0.8);
-    const tar = vec3(1, 1.01, 1.04).mul(wide.mul(0.34).add(0.032).clamp(0.045, 0.13)).mul(worn);
-    const flag = vec3(1.03, 1, 0.95).mul(wide.mul(0.5).add(0.1).clamp(0.14, 0.34)).mul(worn);
+    const skin = tint.xyz.mul(wide.mul(tone.x).add(tone.y).clamp(tone.z, tone.w)).mul(worn);
     const paint = smoothstep(0.3, 0.6, drawn.g).mul(road).mul(smoothstep(0.2, 0.5, grit.mul(0.5).add(nC.mul(0.5))).mul(0.45).add(0.5));
-    color = mix(color, tar, road);
-    color = mix(color, flag, walk);
+    color = mix(color, skin, stone);
     color = mix(color, vec3(0.36, 0.35, 0.33), kerb.mul(0.8));
     color = mix(color, vec3(0.62, 0.62, 0.59), paint);
     const sum = max(wRoad.add(wHard).add(wEarth).add(wGreen), 0.001);
     const mat = layer(0, GROUND_LAYERS[0]!.tile).mul(wRoad).add(layer(1, GROUND_LAYERS[1]!.tile).mul(wHard)).add(layer(2, GROUND_LAYERS[2]!.tile).mul(wEarth)).add(layer(3, GROUND_LAYERS[3]!.tile).mul(wGreen)).div(sum);
-    const ground = mix(vec4(0.5, 0.5, 0.5, 0.9), mat, close);
-    color = color.mul(mat.b.sub(0.5).mul(1.5).mul(close).add(1));
+    // The street's own layer, turned to its direction and its slopes turned back to the world.
+    const course = turned(xz);
+    const slow = vec2(course.x.mul(0.819).sub(course.y.mul(0.574)), course.x.mul(0.574).add(course.y.mul(0.819)));
+    const own = texture(layers, course.div(tint.w)).depth(int(kind)).grad(turned(gx).div(tint.w), turned(gy).div(tint.w)) as Any;
+    const drift = texture(layers, slow.div(tint.w.mul(4.3))).depth(int(kind)).grad(gx.div(tint.w.mul(4.3)), gy.div(tint.w.mul(4.3))).b as Any;
+    const lie = across.mul(own.r.sub(0.5)).add(run.mul(own.g.sub(0.5))).add(0.5);
+    const ground = mix(vec4(0.5, 0.5, 0.5, 0.9), mix(mat, vec4(lie.x, lie.y, own.b.add(drift.sub(0.5).mul(0.35)), own.a), over), close);
+    color = color.mul(ground.b.sub(0.5).mul(1.5).mul(close).add(1));
     const grid = b.value("uGrid");
     const g = abs(xz.div(100).add(0.5).fract().sub(0.5)).mul(100);
     color = mix(color, vec3(0.95, 0.55, 0.2), smoothstep(0, 0.9, g.x.min(g.y)).oneMinus().mul(0.75).mul(grid));
@@ -334,7 +367,8 @@ export class GpuView {
 
     // The kerb's face: the ground leans towards the carriageway where the mask passes from one to the other.
     const texel = float(1 / 2048);
-    const slope = vec2(b.sample("uStreet", from.add(0.5).add(vec2(texel, 0))).r.sub(b.sample("uStreet", from.add(0.5).sub(vec2(texel, 0))).r), b.sample("uStreet", from.add(0.5).add(vec2(0, texel))).r.sub(b.sample("uStreet", from.add(0.5).sub(vec2(0, texel))).r));
+    const beside = (x: number, z: number) => upper(from.add(0.5).add(vec2(texel.mul(x), texel.mul(z)))).r;
+    const slope = vec2(beside(1, 0).sub(beside(-1, 0)), beside(0, 1).sub(beside(0, -1)));
     const rise = vec3(slope.x, 0, slope.y).negate().mul(kerb).mul(1.6);
     // Bumps: two octaves of noise within 240 m, the layer's own slope within 70 m; water gets two drifting ripple layers.
     const height = (p: Any) => b.sample("uNoise", p.mul(0.083)).b.add(b.sample("uNoise", p.mul(0.4)).b.mul(0.5));

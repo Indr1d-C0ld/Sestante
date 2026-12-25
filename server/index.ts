@@ -1,7 +1,8 @@
+import { canopyGrid } from "./canopy.ts";
 import { landcover, landcoverStatus } from "./landcover.ts";
 import { lidarCoverage, lidarGrid } from "./lidar.ts";
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import { cancelJob, countTiles, getTile, listJobs, startJob, type JobRequest } from "./jobs.ts";
@@ -12,6 +13,7 @@ import { forgetGedi, forgetIcesat, gediStatus, icesatStatus, nasademGrid, startG
 import { geoidAt } from "./geoid.ts";
 import { captureOf, plateParts } from "./parts.ts";
 import { scrub } from "./secrets.ts";
+import { fillCaptures, pending, type Answer, type VersionRow } from "./versions.ts";
 import type { Capture } from "../src/core/types.ts";
 
 const PORT = Number(process.env.PORT ?? 4173);
@@ -106,26 +108,44 @@ function tileAt(lat: number, lon: number, z: number) {
 }
 
 
-async function captureMetadata(metaUrl: string, lat: number, lon: number, z: number): Promise<Capture | null> {
+async function captureMetadata(metaUrl: string, lat: number, lon: number, z: number): Promise<Answer> {
   const pad = 0.002;
   const url = `${metaUrl}/identify?f=json&geometry=${lon},${lat}&geometryType=esriGeometryPoint&sr=4326&tolerance=0&mapExtent=${lon - pad},${lat - pad},${lon + pad},${lat + pad}&imageDisplay=400,400,96&layers=all&returnGeometry=false`;
   const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(15_000) });
-  if (!res.ok) return null;
+  if (!res.ok) return undefined;
+  // Esri also reports its failures with a 200: only a list, empty or not, is an answer.
   const data = (await res.json()) as { results?: { attributes: Record<string, string> }[] };
-  const rows = (data.results ?? []).map((row) => row.attributes);
+  if (!data.results) return undefined;
+  const rows = data.results.map((row) => row.attributes);
   if (!rows.length) return null;
   const pick =
     rows.find((row) => Number(row.MinMapLevel) <= z && z <= Number(row.MaxMapLevel)) ?? rows[0]!;
   return captureOf(pick);
 }
 
-/** Finds which Wayback releases really carry a different picture of this place, by hashing the same tile through time. */
-async function distinctVersions(lat: number, lon: number, z: number) {
+/**
+ * Finds which Wayback releases really carry a different picture of this place, by hashing the same tile through time.
+ * Dates Esri did not give are left open and the list goes out without them; with `insist` they are asked again first.
+ */
+async function distinctVersions(lat: number, lon: number, z: number, insist = false) {
   const dir = join(DATA, "cache", "versions");
   mkdirSync(dir, { recursive: true });
   const { x, y } = tileAt(lat, lon, z);
   const file = join(dir, `${z}_${x}_${y}.json`);
-  if (existsSync(file) && Date.now() - statSync(file).mtimeMs < 30 * 86_400_000) return JSON.parse(readFileSync(file, "utf8"));
+  const complete = async (rows: VersionRow[], releases: Awaited<ReturnType<typeof waybackReleases>>, rounds: number) => {
+    const metaUrl = new Map(releases.map((row) => [row.release, row.metaUrl]));
+    return fillCaptures(rows, async (release) => (metaUrl.has(release) ? captureMetadata(metaUrl.get(release)!, lat, lon, z) : null), { rounds });
+  };
+  if (existsSync(file) && Date.now() - statSync(file).mtimeMs < 30 * 86_400_000) {
+    const kept = JSON.parse(readFileSync(file, "utf8")) as VersionRow[];
+    if (!insist || !kept.some(pending)) return kept;
+    // The list stands, its age too; only the dates Esri had not given are asked again.
+    const since = statSync(file).mtime;
+    const rows = await waybackReleases().then((releases) => complete(kept, releases, 2)).catch(() => kept);
+    writeFileSync(file, JSON.stringify(rows));
+    utimesSync(file, since, since);
+    return rows;
+  }
   const releases = await waybackReleases();
   const hashes = new Array<string | null>(releases.length).fill(null);
   const fetched = new Set<number>();
@@ -164,15 +184,7 @@ async function distinctVersions(lat: number, lon: number, z: number) {
       groups.push({ release: row.release, published: row.date, oldest: row.date, count: 1, hash, metaUrl: row.metaUrl });
     }
   });
-  const versions = [] as unknown[];
-  for (let i = 0; i < groups.length; i += 6) {
-    const slice = groups.slice(i, i + 6);
-    const metas = await Promise.all(slice.map((group) => captureMetadata(group.metaUrl, lat, lon, z).catch(() => null)));
-    slice.forEach((group, k) => {
-      const { metaUrl: _meta, hash: _hash, ...rest } = group;
-      versions.push({ ...rest, capture: metas[k] });
-    });
-  }
+  const versions = await complete(groups.map(({ metaUrl: _meta, hash: _hash, ...row }) => ({ ...row, capture: null })), releases, insist ? 2 : 1);
   writeFileSync(file, JSON.stringify(versions));
   return versions;
 }
@@ -235,11 +247,15 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
   }
   if (path === "/api/wayback/releases") return json(res, 200, await waybackReleases()), true;
   if (path === "/api/wayback/newest") return json(res, 200, (await waybackReleases())[0]), true;
-  if (path === "/api/wayback/versions") return json(res, 200, await distinctVersions(num("lat"), num("lon"), num("z") || 17)), true;
+  if (path === "/api/wayback/versions") return json(res, 200, await distinctVersions(num("lat"), num("lon"), num("z") || 17, q.get("insist") === "1")), true;
   if (path === "/api/wayback/capture") {
     const releases = await waybackReleases();
     const row = releases.find((item) => item.release === num("release")) ?? releases[0]!;
-    const value = await cachedJson(`cap:${row.release}:${q.get("lat")}:${q.get("lon")}:${q.get("z")}`, 86_400_000, () => captureMetadata(row.metaUrl, num("lat"), num("lon"), num("z") || 18));
+    const value = await cachedJson(`cap:${row.release}:${q.get("lat")}:${q.get("lon")}:${q.get("z")}`, 86_400_000, async () => {
+      const answer = await captureMetadata(row.metaUrl, num("lat"), num("lon"), num("z") || 18);
+      if (answer === undefined) throw new Error("Esri non ha risposto sulla data della ripresa");
+      return answer;
+    });
     return json(res, 200, value), true;
   }
   if (path === "/api/wayback/parts") {
@@ -333,6 +349,14 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
     const bytes = await lidarGrid(q.get("id") ?? "", q.get("kind") === "dsm" ? "dsm" : "dtm", earthBox(), cols, rows);
     res.writeHead(200, { "Content-Type": "application/octet-stream", "Cache-Control": "public, max-age=2592000" });
     res.end(bytes);
+    return true;
+  }
+  if (path === "/api/earth/canopy") {
+    const cols = Math.max(2, Math.min(4096, num("cols") || 256));
+    const rows = Math.max(2, Math.min(4096, num("rows") || 256));
+    const { cells, date } = await canopyGrid(earthBox(), cols, rows);
+    res.writeHead(200, { "Content-Type": "application/octet-stream", "Cache-Control": "public, max-age=2592000", ...(date ? { "X-Date": date } : {}) });
+    res.end(cells);
     return true;
   }
   if (path === "/api/earth/fires") {

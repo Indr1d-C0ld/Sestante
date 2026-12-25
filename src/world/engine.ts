@@ -6,7 +6,7 @@ import type { Hypothesis, Pin } from "../core/types.ts";
 import type { Building, FieldData, PlateState } from "../field/load.ts";
 import { terrainSampler } from "../field/load.ts";
 import { familyId } from "../core/lidarParts.ts";
-import { Soundscape } from "./audio.ts";
+import { Soundscape, type Footing } from "./audio.ts";
 import { buildBuildings, leanRoofs } from "./buildings.ts";
 import type { Piece } from "../core/parts.ts";
 import { buildFences, buildProps, buildRibbons, buildWater, Precipitation, type PlacedProp } from "./details.ts";
@@ -23,7 +23,8 @@ import { walkCycle } from "../core/measure.ts";
 import { PROVENANCE_LEGEND } from "./shading.ts";
 import { SimClock, WeatherModel } from "./sim.ts";
 import { Sky } from "./sky.ts";
-import { Streets } from "./streets.ts";
+import type { PavingMap, Underfoot } from "./paving.ts";
+import { pavingMap, Streets } from "./streets.ts";
 import { buildFarField, buildTerrain } from "./terrain.ts";
 import { GpuView } from "./gpu.ts";
 
@@ -61,6 +62,8 @@ export type Snapshot = {
   zoom: number;
   ascent: number;
   look: Hit | null;
+  /** What the map paves the spot looked at with, when that is ground. */
+  paving: Underfoot | null;
 };
 
 export type EngineHooks = {
@@ -393,7 +396,8 @@ export class Engine {
     const km2 = (data.projection.halfX * data.projection.halfZ * 4) / 1e6;
     const perKm2 = data.buildings.length / km2;
     U.uUrban.value = THREE.MathUtils.smoothstep(perKm2, 5, 60);
-    this.streets = this.gpu ? new Streets(data.highways, data.props, perKm2 > URBAN) : null;
+    this.streets = this.gpu ? new Streets(data.highways, data.landcover, data.props, perKm2 > URBAN) : null;
+    this.paving = pavingMap(data.highways, data.landcover, perKm2 > URBAN);
 
     const props = buildProps(data.props, this.heightAt, csm);
     this.propGroup = props.group;
@@ -406,6 +410,8 @@ export class Engine {
   }
 
   private streets: Streets | null = null;
+  /** What the map says each street and square is paved with. */
+  paving: PavingMap | null = null;
 
   /** Where a roof's vertex reads the plate: the point the satellite saw it at. */
   roofReads(geometry: THREE.BufferGeometry, i: number) {
@@ -1153,10 +1159,12 @@ export class Engine {
     return (this.lookCache = this.castLook());
   }
 
-  private surfaceUnder(): "erba" | "pietra" | "terra" | "tetto" {
+  private surfaceUnder(): Footing {
     const a = this.plate.analysis;
     const { halfX, halfZ } = this.data.projection;
     if (this.pos.y - this.heightAt(this.pos.x, this.pos.z) > 1) return "tetto";
+    const laid = this.paving?.at(this.pos.x, this.pos.z);
+    if (laid) return laid.kind === "ghiaia" || laid.kind === "legno" || laid.kind === "terra" ? laid.kind : laid.kind === "prato" ? "erba" : "pietra";
     const u = Math.floor(((this.pos.x + halfX) / (2 * halfX)) * a.width);
     const v = Math.floor(((this.pos.z + halfZ) / (2 * halfZ)) * a.height);
     if (u < 0 || v < 0 || u >= a.width || v >= a.height) return "terra";
@@ -1511,6 +1519,7 @@ export class Engine {
       zoom: this.zoom,
       ascent: this.ascent,
       look: this.lookCache,
+      paving: this.lookCache?.kind === "terreno" ? (this.paving?.at(this.lookCache.x, this.lookCache.z) ?? null) : null,
     };
   }
 

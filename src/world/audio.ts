@@ -1,4 +1,7 @@
 /** Fully synthesised soundscape: nothing to download, and everything follows the real weather numbers. */
+/** What a foot lands on. */
+export type Footing = "erba" | "pietra" | "terra" | "tetto" | "ghiaia" | "legno";
+
 export class Soundscape {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
@@ -134,9 +137,11 @@ export class Soundscape {
     source.stop(at + length + 0.02);
   }
 
-  step(surface: "erba" | "pietra" | "terra" | "tetto", wet: number, level: number) {
-    const f = { erba: 1200, pietra: 650, terra: 480, tetto: 900 }[surface];
+  step(surface: Footing, wet: number, level: number) {
+    const f = { erba: 1200, pietra: 650, terra: 480, tetto: 900, ghiaia: 1900, legno: 230 }[surface];
     this.burst(f * (0.85 + Math.random() * 0.3), surface === "erba" ? 0.7 : 1.5, 0.11, (surface === "pietra" ? 0.46 : 0.3) * level);
+    // Stones go on settling for a moment after the foot has landed.
+    if (surface === "ghiaia") for (let i = 1; i < 4; i++) this.burst(2300 + Math.random() * 1600, 1.2, 0.05, 0.16 * level, "bandpass", i * 0.028 + Math.random() * 0.02);
     if (wet > 0.3) this.burst(2600, 1, 0.08, 0.1 * level * wet);
   }
 

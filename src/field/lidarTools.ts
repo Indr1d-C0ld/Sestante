@@ -251,9 +251,9 @@ function clearOf(built: Uint8Array, cols: number, rows: number, reach: number) {
   return near;
 }
 
-/** Trees read from the plate that stand on something the survey sees taller than 3 m, anywhere under their crown. */
+/** Trees read from the plate or the canopy map that stand on something the survey sees taller than 3 m, anywhere under their crown. */
 function treesOnTall(engine: Engine, survey: Survey) {
-  const read = engine.plate.trees.filter((tree) => tree.source === "ripresa");
+  const read = engine.plate.trees.filter((tree) => tree.source !== "osm");
   return read.length ? { n: read.length, onTall: read.filter((tree) => tallestUnder(survey, tree) > 3).length / read.length } : null;
 }
 
