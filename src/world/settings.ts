@@ -67,6 +67,8 @@ export type Settings = {
   plateOpacity: number;
   /** Trees checked against the global canopy height map. */
   canopyMap: boolean;
+  /** Plates compared by themselves when a place opens, to propose their alignment to the ground. */
+  autoAlign: boolean;
   demSource: "terrarium" | "copernicus" | "nasadem" | "lidar";
   altEgoHeight: number;
   altEgoShoulders: number;
@@ -139,6 +141,7 @@ export const DEFAULT_SETTINGS: Settings = {
   gridOverlay: false,
   plateOpacity: 1,
   canopyMap: true,
+  autoAlign: true,
   demSource: "terrarium",
   altEgoHeight: 1.75,
   altEgoShoulders: 0.45,

@@ -304,6 +304,7 @@ export function SettingsPanel({ engine, settings, onChange, onClose, onShotDay, 
                 <Check label="Alberi" value={settings.showTrees} onChange={(v) => set("showTrees", v)} />
                 <Slider label="Densità alberi" value={settings.treeDensity} min={0.1} max={1} step={0.05} format={(v) => `${(v * 100).toFixed(0)} %`} onChange={(v) => set("treeDensity", v)} />
                 <Check label="Alberi dalla carta delle chiome" note="Altezze, alberi falsi e alberi mancanti confrontati con la carta mondiale delle chiome a 1 m (Meta e WRI, immagini 2016–2020). Vale dalla prossima discesa" value={settings.canopyMap} onChange={(v) => set("canopyMap", v)} />
+                <Check label="Cerca da solo l'allineamento al suolo" note="La prima volta che apri un luogo confronta in sottofondo le riprese satellitari, e se il suolo è fuori posto propone di allinearlo. Le altezze degli edifici non cambiano" value={settings.autoAlign} onChange={(v) => set("autoAlign", v)} />
                 <Slider label="Raggio chiome fini" value={settings.treeNear} min={20} max={300} step={10} format={(v) => `${v} m`} onChange={(v) => set("treeNear", v)} />
                 <Slider label="Erba" value={settings.grass} min={0} max={1} step={0.05} format={(v) => `${(v * 100).toFixed(0)} %`} onChange={(v) => set("grass", v)} />
                 <Check label="Arredi" note="Lampioni, panchine, monumenti, pali" value={settings.showProps} onChange={(v) => set("showProps", v)} />

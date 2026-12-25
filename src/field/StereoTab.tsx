@@ -4,7 +4,7 @@ import { describeLean } from "../vision/lean.ts";
 import type { LabProps } from "./LabPanel.tsx";
 import { absentIds, plateDate } from "./research.ts";
 import { canPlace, PLATES_FOR_GROUND, wholePlate } from "../vision/stereo.ts";
-import { applyStereo, countPlates, groundGap, measureStereo, removeStereo, stereoChanges, stereoPlates, stereoPoses, WINDOW } from "./stereoTools.ts";
+import { alignText, applyStereo, countSeamed, groundGap, laidOnRoofs, measureStereo, metres, removeStereo, stereoChanges, stereoNote, stereoPlates, stereoPoses, WINDOW } from "./stereoTools.ts";
 
 const STATES: Record<StereoSummary["plates"][number]["state"], string> = {
   usata: "dà la misura",
@@ -15,16 +15,17 @@ const STATES: Record<StereoSummary["plates"][number]["state"], string> = {
   "senza data": "senza data",
 };
 
-const metres = (v: number | null) => (v == null ? "—" : `${v.toFixed(1)} m`);
 const middle = (values: number[]) => [...values].sort((a, b) => a - b)[values.length >> 1] ?? 0;
 
 /**
  * Heights from the plates alone. Every satellite looked from its own side, so between two plates each roof moves in
  * proportion to its height; the shadows, with the sun of each date, turn the proportion into metres.
  */
-export function StereoTab({ engine, expedition, versions, plateCache, rereadCtx, onStereo, onPoses, addNote, toast, onClose }: LabProps) {
+export function StereoTab({ engine, expedition, versions, plateCache, rereadCtx, measuring, onStopMeasure, onStereo, onPoses, addNote, toast, onClose }: LabProps) {
   const summary = expedition.stereo ?? null;
-  const [progress, setProgress] = useState<{ text: string; share: number } | null>(null);
+  const [own, setProgress] = useState<{ text: string; share: number } | null>(null);
+  // The count the program started by itself shows here too, and holds the button until it ends.
+  const progress = own ?? measuring;
   const [error, setError] = useState("");
   const control = useRef<AbortController | null>(null);
   const usable = useMemo(() => stereoPlates(versions), [versions]);
@@ -37,8 +38,8 @@ export function StereoTab({ engine, expedition, versions, plateCache, rereadCtx,
   // What a plate without a single geometry shows of its ground is not to be trusted, nor counted.
   const whole = summary?.plates.map(wholePlate) ?? [];
   const off = middle(gaps.filter((_, i) => whole[i]));
-  const laid = summary?.plates.filter((row) => !row.part && poses[row.key.replace("wb-", "wayback:")]?.source === "tetti") ?? [];
-  const seamed = new Set(summary?.plates.filter((row) => row.piece).map((row) => row.key)).size;
+  const laid = summary ? laidOnRoofs(summary, poses) : [];
+  const seamed = summary ? countSeamed(summary) : 0;
   const open = engine.plate.ref.kind === "wayback" ? `wb-${engine.plate.ref.release}` : "";
   const aligned = Object.values(engine.data.spec.poses ?? {}).some((row) => row.source === "parallasse");
   const alignable = !!summary && canPlace(summary) && Object.values(poses).some((row) => row.source === "parallasse") && off > 0.8;
@@ -47,18 +48,14 @@ export function StereoTab({ engine, expedition, versions, plateCache, rereadCtx,
   const run = async () => {
     const abort = new AbortController();
     control.current = abort;
+    onStopMeasure();
     setError("");
     try {
       if (removeStereo(engine)) redraw();
       const found = await measureStereo(engine, versions, plateCache, rereadCtx, (text, share) => setProgress({ text, share }), abort.signal);
       onStereo(found);
-      const twins = found.plates.filter((row) => row.twin && row.state === "data");
-      addNote(
-        "sistema",
-        found.sound ? "Altezze da ombre e parallasse" : found.placed ? "Riprese confrontate: suolo sì, altezze no" : "Ombre e parallasse: qui non bastano",
-        `${countPlates(found)} riprese confrontate, ${Object.keys(found.heights).length} tetti su ${found.roofs} con un'altezza netta. ${found.sound ? `Scala dalle ombre di ${found.agree} fotografie, d'accordo entro il ${(found.scatter * 100).toFixed(0)}%.` : (found.reason ?? "")}${twins.map((row) => ` La ripresa del ${row.date} è la stessa fotografia di quella del ${row.twin}, e le ombre smentiscono la prima data.`).join("")}`,
-        { instrument: "laboratorio", values: { riprese: String(countPlates(found)), "tetti netti": `${(found.clear * 100).toFixed(0)}%`, "edificio mediano": metres(found.scale) } },
-      );
+      const { title, text, values } = stereoNote(found);
+      addNote("sistema", title, text, { instrument: "laboratorio", values });
     } catch (e) {
       // The heights in use were taken off for the count: without a new measure they go back on.
       if (summary?.applied && applyStereo(engine, summary)) redraw();
@@ -85,7 +82,7 @@ export function StereoTab({ engine, expedition, versions, plateCache, rereadCtx,
 
   const align = () => {
     if (!summary) return;
-    onPoses({ ...engine.data.spec.poses, ...poses }, "Riprese allineate a terra", `${new Set(Object.values(poses).filter((row) => row.source === "parallasse")).size} riprese si leggono ora dove il loro suolo combacia con la mappa${seamed ? `, e quelle cucite da più fotografie parte per parte` : ""}: prima lo scarto tipico era di ${metres(off)}. I tetti leggono la foto più in là, secondo l'inclinazione di ogni ripresa, e la striscia di suolo che gli edifici inclinati coprono è ricostruita dai dintorni.${laid.length ? ` Restano appoggiate ai tetti, perché non hanno una sola geometria, quelle del ${laid.map((row) => row.date).join(", ")}.` : ""}`);
+    onPoses({ ...engine.data.spec.poses, ...poses }, "Riprese allineate a terra", alignText(summary, poses, `prima lo scarto tipico era di ${metres(off)}`));
   };
 
   return (
@@ -98,7 +95,7 @@ export function StereoTab({ engine, expedition, versions, plateCache, rereadCtx,
           {summary ? "Misura di nuovo" : `Confronta ${usable.length} riprese`}
         </button>
         {progress && (
-          <button className="btn tiny" onClick={() => control.current?.abort(new Error("Fermato"))}>
+          <button className="btn tiny" onClick={() => (own ? control.current?.abort(new Error("Fermato")) : onStopMeasure())}>
             Fermati
           </button>
         )}

@@ -72,6 +72,9 @@ export type LabProps = {
   onPlates: (plates: ShadowPlate[]) => void;
   onStrata: (summary: StrataSummary) => void;
   onStereo: (summary: StereoSummary | null) => void;
+  /** The comparison of the plates the program is making by itself. */
+  measuring: { text: string; share: number } | null;
+  onStopMeasure: () => void;
   onHypotheses: (list: Hypothesis[]) => void;
   onSection: (points: { x: number; z: number }[]) => void;
   onFlood: (level: number | null) => void;

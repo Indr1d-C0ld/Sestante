@@ -1,8 +1,8 @@
 import { plateKey, poseFor, shotOf, type PlatePart, type PlatePose, type PlateRef, type PlateVersion, type StereoSummary } from "../core/types.ts";
 import { canPlace, LEAST_PART, wholePlate, type StereoInput, type StereoResult } from "../vision/stereo.ts";
-import type { StereoReply } from "../vision/stereoWorker.ts";
+import type { RoofsInput, StereoAsk, StereoReply } from "../vision/stereoWorker.ts";
 import { api, scaleCanvas } from "../core/api.ts";
-import { fillRing, layOnRoofs } from "../vision/analyze.ts";
+import { fillRing } from "../vision/analyze.ts";
 import { FIXED_SOURCES } from "../vision/laser.ts";
 import type { Engine } from "../world/engine.ts";
 import { readPlate, type Building, type interpretPlate } from "./load.ts";
@@ -165,13 +165,22 @@ export async function measureStereo(
   const avoid = new Uint8Array(w * h);
   for (const area of engine.data.waterAreas) fillRing(avoid, { w, h }, area.rings.map(toCell));
   const input: StereoInput = { plates, w, h, cell: CELL, lat: p.lat0, lon: p.lon0, footprints, avoid };
-  const roofPlace = (key: string, pose: PlatePose | null) => {
-    if (!ctx) return {};
-    const { width, height, mpp } = ctx.grid;
-    const at = layOnRoofs(scaleCanvas(canvases.get(key)!, width, height).getContext("2d")!.getImageData(0, 0, width, height).data, width, height, ctx.footprints, mpp);
-    return { roofX: at.x + (pose?.x ?? 0), roofZ: at.z + (pose?.z ?? 0) };
-  };
-  const result = await runStereo(input, (text, share) => onStep(text, 0.3 + share * 0.7), signal);
+  const result = await ask<StereoResult>({ stereo: input }, [...plates.map((row) => row.lum.buffer as ArrayBuffer), avoid.buffer as ArrayBuffer], (text, share) => onStep(text, 0.3 + share * 0.7), signal);
+  /** One photograph only if Esri says so of this release and of the others that show the same one. */
+  const isSingle = (row: StereoResult["plates"][number]) =>
+    row.part == null && result.plates.filter((o) => o.key === row.key || o.key === row.twin || o.twin === row.key).every((o) => seams[plates.findIndex((plate) => plate.key === o.key)]?.length === 0);
+  const roofs = new Map<string, { roofX: number; roofZ: number }>();
+  const loose = ctx ? [...new Set(result.plates.filter((row) => !wholePlate({ found: row.found, single: isSingle(row) })).map((row) => row.key))] : [];
+  if (ctx && loose.length) {
+    onStep("Appoggio ai tetti le riprese incerte", 1);
+    const { width: w, height: h, mpp } = ctx.grid;
+    const input: RoofsInput = { footprints: ctx.footprints, mpp, plates: loose.map((key) => ({ rgba: scaleCanvas(canvases.get(key)!, w, h).getContext("2d")!.getImageData(0, 0, w, h).data, w, h })) };
+    const at = await ask<{ x: number; z: number }[]>({ roofs: input }, input.plates.map((row) => row.rgba.buffer as ArrayBuffer), () => undefined, signal);
+    loose.forEach((key, i) => {
+      const pose = poses[plates.findIndex((plate) => plate.key === key)];
+      roofs.set(key, { roofX: at[i]!.x + (pose?.x ?? 0), roofZ: at[i]!.z + (pose?.z ?? 0) });
+    });
+  }
   return {
     at: new Date().toISOString(),
     applied: false,
@@ -182,9 +191,7 @@ export async function measureStereo(
       const own = rows[i]!.capture;
       // The same mosaic under another release has no contours of its own: those of its twin, with its own date.
       const seam = row.part == null ? undefined : seams[row.seam ? plates.findIndex((plate) => plate.key === row.seam) : i]?.[row.part];
-      // One photograph only if Esri says so of this release and of the others that show the same one.
-      const alike = result.plates.filter((o) => o.key === row.key || o.key === row.twin || o.twin === row.key).map((o) => seams[plates.findIndex((plate) => plate.key === o.key)]);
-      const single = row.part == null && alike.every((contours) => contours?.length === 0);
+      const single = isSingle(row);
       const piece = seam && (row.seam ? { capture: { ...own!, date: row.date }, rings: seam.rings } : seam);
       return {
       key: row.key,
@@ -200,7 +207,7 @@ export async function measureStereo(
       groundX: row.shiftX + moved[i]!.x,
       groundZ: row.shiftZ + moved[i]!.z,
       found: row.found,
-      ...(!wholePlate({ found: row.found, single }) ? roofPlace(row.key, poses[i]!) : {}),
+      ...(!wholePlate({ found: row.found, single }) ? roofs.get(row.key) : {}),
       ratio: row.ratio,
       state: row.state,
       twin: row.twin ? (result.plates.find((o) => o.key === row.twin)?.date ?? null) : null,
@@ -223,8 +230,8 @@ export async function measureStereo(
   };
 }
 
-function runStereo(input: StereoInput, onStep: (text: string, share: number) => void, signal: AbortSignal) {
-  return new Promise<StereoResult>((resolve, reject) => {
+function ask<T extends NonNullable<StereoReply["result"]>>(what: StereoAsk, hand: ArrayBuffer[], onStep: (text: string, share: number) => void, signal: AbortSignal) {
+  return new Promise<T>((resolve, reject) => {
     // Its own worker, made for this count and closed with it: stopping is closing it.
     const worker = new Worker(new URL("../vision/stereoWorker.ts", import.meta.url), { type: "module" });
     const stop = () => {
@@ -236,7 +243,7 @@ function runStereo(input: StereoInput, onStep: (text: string, share: number) => 
       signal.removeEventListener("abort", stop);
       worker.terminate();
     };
-    worker.onmessage = (event: MessageEvent<StereoReply>) => {
+    worker.onmessage = (event: MessageEvent<StereoReply<T>>) => {
       const { step, share, result, error } = event.data;
       if (step != null) onStep(step, share ?? 0);
       if (!result && !error) return;
@@ -248,7 +255,7 @@ function runStereo(input: StereoInput, onStep: (text: string, share: number) => 
       close();
       reject(new Error(event.message || "Il calcolo si è fermato"));
     };
-    worker.postMessage(input, [...input.plates.map((row) => row.lum.buffer as ArrayBuffer), input.avoid!.buffer as ArrayBuffer]);
+    worker.postMessage(what, hand);
   });
 }
 
@@ -325,4 +332,28 @@ export function groundGap(engine: Engine, row: StereoSummary["plates"][number], 
   const plate = poseFor(engine.data.spec, { kind: "wayback", release, published: "", capture: versions.find((v) => v.release === release)?.capture ?? null });
   const pose = (row.part && plate?.parts?.find((o) => shotOf(o.capture) === shotOf(row.piece?.capture))) || plate;
   return Math.hypot(row.groundX - engine.data.frame.x - (pose?.x ?? 0), row.groundZ - engine.data.frame.z - (pose?.z ?? 0));
+}
+
+export const metres = (v: number | null) => (v == null ? "—" : `${v.toFixed(1)} m`);
+
+/** Plates sewn from more photographs. */
+export const countSeamed = (summary: StereoSummary) => new Set(summary.plates.filter((row) => row.piece).map((row) => row.key)).size;
+
+/** Plates compared that stay on the roofs, having no single geometry. */
+export const laidOnRoofs = (summary: StereoSummary, poses: Record<string, PlatePose>) => summary.plates.filter((row) => !row.part && poses[row.key.replace("wb-", "wayback:")]?.source === "tetti");
+
+/** What the journal says of a comparison. */
+export function stereoNote(found: StereoSummary) {
+  const twins = found.plates.filter((row) => row.twin && row.state === "data");
+  return {
+    title: found.sound ? "Altezze da ombre e parallasse" : found.placed ? "Riprese confrontate: suolo sì, altezze no" : "Ombre e parallasse: qui non bastano",
+    text: `${countPlates(found)} riprese confrontate, ${Object.keys(found.heights).length} tetti su ${found.roofs} con un'altezza netta. ${found.sound ? `Scala dalle ombre di ${found.agree} fotografie, d'accordo entro il ${(found.scatter * 100).toFixed(0)}%.` : (found.reason ?? "")}${twins.map((row) => ` La ripresa del ${row.date} è la stessa fotografia di quella del ${row.twin}, e le ombre smentiscono la prima data.`).join("")}`,
+    values: { riprese: String(countPlates(found)), "tetti netti": `${(found.clear * 100).toFixed(0)}%`, "edificio mediano": metres(found.scale) },
+  };
+}
+
+/** What the journal says of an alignment. `was`: how far the ground was out of place. */
+export function alignText(summary: StereoSummary, poses: Record<string, PlatePose>, was: string) {
+  const laid = laidOnRoofs(summary, poses);
+  return `${new Set(Object.values(poses).filter((row) => row.source === "parallasse")).size} riprese si leggono ora dove il loro suolo combacia con la mappa${countSeamed(summary) ? `, e quelle cucite da più fotografie parte per parte` : ""}: ${was}. I tetti leggono la foto più in là, secondo l'inclinazione di ogni ripresa, e la striscia di suolo che gli edifici inclinati coprono è ricostruita dai dintorni.${laid.length ? ` Restano appoggiate ai tetti, perché non hanno una sola geometria, quelle del ${laid.map((row) => row.date).join(", ")}.` : ""}`;
 }

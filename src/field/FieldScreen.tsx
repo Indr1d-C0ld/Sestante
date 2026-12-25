@@ -29,7 +29,9 @@ import { PAVING_SOURCES, pavingName } from "../world/paving.ts";
 import { PROVENANCE_LEGEND } from "../world/shading.ts";
 import { JournalPanel } from "./Journal.tsx";
 import { interpretPlate, loadField, readPlate, type Building, type FieldData } from "./load.ts";
-import { applyStereo } from "./stereoTools.ts";
+import { comesIn, gainOf, shouldMeasure } from "./autoAlign.ts";
+import { alignText, applyStereo, countPlates, measureStereo, metres, stereoNote, stereoPlates, stereoPoses } from "./stereoTools.ts";
+import { canPlace, PLATES_FOR_GROUND, ROOFS_NEEDED } from "../vision/stereo.ts";
 import { SettingsPanel } from "./SettingsPanel.tsx";
 import { SheetPanel } from "./SheetPanel.tsx";
 
@@ -73,6 +75,10 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
   const [showTags, setShowTags] = useState(false);
   const [shutter, setShutter] = useState(0);
   const [versions, setVersions] = useState<PlateVersion[]>([]);
+  /** Esri has said all it will about the dates: the plates can be chosen. */
+  const [versionsSettled, setVersionsSettled] = useState(false);
+  const [measuring, setMeasuring] = useState<{ text: string; share: number } | null>(null);
+  const measureControl = useRef<AbortController | null>(null);
   const [plateBusy, setPlateBusy] = useState("");
   // Contours of the photographs the open plate was sewn from, once Esri has told them.
   const seams = useRef<{ release: number; parts: PlatePart[] }>({ release: 0, parts: [] });
@@ -295,7 +301,8 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
           // Plates without a date take no part in any comparison: what Esri did not say is worth a second question.
           return live && rows.some(undated) ? askVersions(true).then((again) => live && setVersions(again)) : undefined;
         })
-        .catch(() => undefined);
+        .catch(() => undefined)
+        .then(() => live && setVersionsSettled(true));
       askSeams(engine, data.plate.ref);
       setReady(true);
     })().catch((e: Error) => {
@@ -754,6 +761,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
         setInfo(null);
         infoAt.current = null;
       }
+      else if (e.code === "KeyY" || e.code === "KeyU") answerRef.current?.(e.code === "KeyY");
       else if (e.code === "KeyL") engine.torchOn = !engine.torchOn;
       else if (e.code === "KeyH") setShowReadout((v) => !v);
       else if (e.code === "KeyN") engine.droneNadir = !engine.droneNadir;
@@ -828,7 +836,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
       updateExpedition((e) => {
         const spec = { ...e.spec, poses: poses ?? undefined };
         // The marks follow the plate the expedition opens on, the one they were laid over.
-        return moveMarks({ ...e, spec, lean: null }, plateShift(poseFor(e.spec, spec.plate), poseFor(spec, spec.plate)));
+        return moveMarks({ ...e, spec, lean: null, alignment: "deciso" }, plateShift(poseFor(e.spec, spec.plate), poseFor(spec, spec.plate)));
       });
       // One beat, so that the change above is the one written; then the world is built again on it.
       window.setTimeout(() => {
@@ -843,6 +851,66 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
     },
     [addNote, toast, updateExpedition],
   );
+
+  // The first time a place opens, the plates are compared while the user walks; then the alignment is proposed.
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!ready || !versionsSettled || !engine || !shouldMeasure(expRef.current, settings.autoAlign)) return;
+    const rows = stereoPlates(versions);
+    if (rows.length < PLATES_FOR_GROUND || !comesIn(expRef.current, rows) || engine.data.buildings.filter((b) => !b.hidden).length < ROOFS_NEEDED) return;
+    const abort = new AbortController();
+    measureControl.current = abort;
+    // Plates of its own, let go at the end: ten of them would stay in memory for someone who only came to walk.
+    const start = window.setTimeout(() => {
+      if (abort.signal.aborted) return;
+      setMeasuring({ text: "Confronto le riprese", share: 0 });
+      measureStereo(engine, versions, new Map(), rereadRef.current, (text, share) => !abort.signal.aborted && setMeasuring({ text, share }), abort.signal)
+        .then((found) => {
+          if (abort.signal.aborted) return;
+          // With dates still missing there may be more to compare next time.
+          if (!canPlace(found) && versions.some(undated)) return;
+          const gain = gainOf(expRef.current, stereoPoses(found, versions), engine.data.frame);
+          updateExpedition((e) => ({ ...e, stereo: found, alignment: gain == null ? "deciso" : "proposto" }), true);
+          if (gain == null) return;
+          const { title, text, values } = stereoNote(found);
+          addNote("sistema", title, text, { instrument: "laboratorio", values }, true);
+        })
+        // Nobody asked for it: a place too large, or a service that does not answer, is not a fault to report.
+        .catch((e: Error) => !abort.signal.aborted && console.info(`Allineamento automatico: ${e.message}`))
+        .finally(() => {
+          if (measureControl.current === abort) {
+            measureControl.current = null;
+            setMeasuring(null);
+          }
+        });
+    }, 4000);
+    return () => {
+      window.clearTimeout(start);
+      abort.abort(new Error("Fermato"));
+    };
+  }, [ready, versionsSettled, versions, settings.autoAlign, addNote, updateExpedition]);
+
+  const stopMeasure = useCallback(() => {
+    measureControl.current?.abort(new Error("Fermato"));
+    measureControl.current = null;
+    setMeasuring(null);
+  }, []);
+
+  const proposal = useMemo(() => {
+    const engine = engineRef.current;
+    if (!ready || !engine || expedition.alignment !== "proposto" || !expedition.stereo) return null;
+    const poses = stereoPoses(expedition.stereo, versions);
+    const gain = gainOf(expedition, poses, engine.data.frame);
+    return gain == null ? null : { poses, gain, summary: expedition.stereo };
+  }, [ready, expedition.alignment, expedition.stereo, expedition.spec, versions]);
+  const answerRef = useRef<((yes: boolean) => void) | null>(null);
+  answerRef.current = proposal && ((yes) => {
+    if (yes) onPoses(proposal.poses, "Riprese allineate a terra", alignText(proposal.summary, proposal.poses, `in quella aperta era ${metres(proposal.gain)} più in là`));
+    else {
+      updateExpedition((e) => ({ ...e, alignment: "deciso" }), true);
+      toast("Resta com'era. L'allineamento è nel Laboratorio, sotto Ombre e parallasse.");
+    }
+  });
 
   const goToPlate = useCallback(
     async (row: PlateVersion) => {
@@ -1319,6 +1387,18 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
             </div>
             <div className="small muted">{weather!.mode === "live" ? "stazione reale" : "meteo a mano"}</div>
           </div>
+          {measuring && !panel && <div className="align-chip small mono" title={measuring.text}>Confronto le riprese in sottofondo, {Math.round(measuring.share * 100)}%</div>}
+          {proposal && !panel && !travel && (
+            <div className="align-offer hud-card" role="status">
+              <p>
+                Dal confronto fra {countPlates(proposal.summary)} riprese, il suolo di questa risulta circa <b>{metres(proposal.gain)}</b> fuori posto rispetto alla mappa. Posso allinearlo: il mondo si ricarica, e quello che hai segnato segue la foto.
+              </p>
+              <div className="row">
+                <button className="btn primary" onClick={() => answerRef.current?.(true)}><kbd>Y</kbd> Allinea e ricarica</button>
+                <button className="btn" onClick={() => answerRef.current?.(false)}><kbd>U</kbd> Lascia così</button>
+              </div>
+            </div>
+          )}
           <div className="toast-area" aria-live="polite">
             {toasts.map((row) => (
               <div key={row.id} className="toast">
@@ -1922,6 +2002,8 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
                   onTreeModel={(treeModel) => updateExpedition((e) => ({ ...e, treeModel }), true)}
                   onTab={setLabTab}
                   onPlates={setShadowPlates}
+                  measuring={measuring}
+                  onStopMeasure={stopMeasure}
                   onStereo={(stereo) => updateExpedition((e) => ({ ...e, stereo }), true)}
                   onStrata={(strata) => updateExpedition((e) => ({ ...e, strata }), true)}
                   onHypotheses={onHypotheses}

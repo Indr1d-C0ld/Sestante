@@ -143,8 +143,8 @@ async function fetchBitmap(url: string, signal?: AbortSignal) {
   return createImageBitmap(await res.blob());
 }
 
-/** Draws one tile, walking up to coarser zooms when an archive has no picture at this depth. */
-async function drawTile(ctx: CanvasRenderingContext2D, source: string, z: number, x: number, y: number, dx: number, dy: number, size: number, signal?: AbortSignal) {
+/** Fetches one tile, walking up to coarser zooms when an archive has no picture at this depth: the picture and the square of it to use. */
+async function fetchTile(source: string, z: number, x: number, y: number, signal?: AbortSignal) {
   for (let up = 0; up <= 4; up++) {
     const zz = z - up;
     const px = x >> up;
@@ -155,11 +155,9 @@ async function drawTile(ctx: CanvasRenderingContext2D, source: string, z: number
     const span = 256 >> up;
     const sx = (x - (px << up)) * span;
     const sy = (y - (py << up)) * span;
-    ctx.drawImage(bitmap, sx, sy, span, span, dx, dy, size, size);
-    bitmap.close();
-    return true;
+    return { bitmap, sx, sy, span };
   }
-  return false;
+  return null;
 }
 
 /** Stitches a source into a canvas whose edges match the box exactly. */
@@ -184,14 +182,28 @@ export async function stitchPlate(bbox: Bbox, source: string, z: number, onProgr
   let cursor = 0;
   let done = 0;
   let missing = 0;
+  // Tiles fall between pixels and blend along their edges, so the order they are drawn in shows: always the same one,
+  // whichever arrives first, or the same plate would measure a little differently each time.
+  const waiting = new Map<number, Awaited<ReturnType<typeof fetchTile>>>();
+  let drawn = 0;
+  const flush = () => {
+    for (; waiting.has(drawn); drawn++) {
+      const tile = waiting.get(drawn)!;
+      waiting.delete(drawn);
+      if (!tile) continue;
+      const job = jobs[drawn]!;
+      ctx.drawImage(tile.bitmap, tile.sx, tile.sy, tile.span, tile.span, (job.x - a.x) * 256, (job.y - a.y) * 256, 256, 256);
+      tile.bitmap.close();
+    }
+  };
   await Promise.all(
     Array.from({ length: 10 }, async () => {
       while (cursor < jobs.length) {
-        const job = jobs[cursor++]!;
-        const dx = (job.x - a.x) * 256;
-        const dy = (job.y - a.y) * 256;
-        const ok = await drawTile(ctx, source, z, job.x, job.y, dx, dy, 256, signal);
-        if (!ok) missing++;
+        const index = cursor++;
+        const tile = await fetchTile(source, z, jobs[index]!.x, jobs[index]!.y, signal);
+        waiting.set(index, tile);
+        flush();
+        if (!tile) missing++;
         done++;
         onProgress?.(done, jobs.length);
       }

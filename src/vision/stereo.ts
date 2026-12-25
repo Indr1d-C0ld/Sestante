@@ -136,6 +136,8 @@ export const wholePlate = (row: { found?: number; single?: boolean }) => (row.fo
 export const canPlace = (summary: { sound: boolean; placed?: boolean }) => summary.placed ?? summary.sound;
 /** Photographs the ground asks for, and the heights: with three the heights were 7-8 m off, the ground as good as with all. */
 export const PLATES_FOR_GROUND = 3;
+/** Roofs told apart, below which no comparison is worth anything. */
+export const ROOFS_NEEDED = 25;
 const PLATES_FOR_HEIGHTS = 4;
 /** Plates disagree by up to a fifth on their own; a sun this far off is another day's. */
 const WRONG_DATE = 1.35;
@@ -1187,7 +1189,7 @@ function compare(input: StereoInput, onStep: (text: string, share: number) => vo
     const rim = boundarySamples(fp, 1.6 / cell);
     roofs.push({ ...patchOf(cells, w, 500), id: fp.id, area, index, ox: Float32Array.from(rim, (p) => p.x), oy: Float32Array.from(rim, (p) => p.y) });
   });
-  if (roofs.length < 25) return failure(input, `Troppo pochi tetti riconoscibili: ${roofs.length}, ne servono 25.`);
+  if (roofs.length < ROOFS_NEEDED) return failure(input, `Troppo pochi tetti riconoscibili: ${roofs.length}, ne servono ${ROOFS_NEEDED}.`);
   const near = blur(Float32Array.from(built), w, h, 2.2 / cell);
   const tiles: Patch[] = [];
   const side = Math.round(30 / cell);

@@ -328,6 +328,8 @@ export type Expedition = {
   placement?: PhotoPlacement | null;
   strata?: StrataSummary | null;
   stereo?: StereoSummary | null;
+  /** The alignment the program looks for by itself: proposed and waiting for an answer, or settled one way or the other. */
+  alignment?: "proposto" | "deciso";
   laserApplied?: boolean;
   /** Metres taken off the terrain model at load, measured on GEDI's ground against the geoid. Not with a laser survey's terrain. */
   terrainShift?: TerrainShift | null;

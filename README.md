@@ -80,7 +80,7 @@ Senza chiavi funziona già tutto ciò che usa fonti libere: la sezione [Chiavi p
 | --- | --- |
 | `npm start` | Server di produzione sulla porta 4173, con la build in `dist/` |
 | `npm run dev` | Sviluppo con Vite e ricarica a caldo (usa anche la porta successiva) |
-| `npm test` | I 214 test, su scene sintetiche di cui si conosce la verità |
+| `npm test` | I 217 test, su scene sintetiche di cui si conosce la verità |
 | `npm run typecheck` | Controllo dei tipi |
 
 Variabili d'ambiente: `PORT` per la porta, `SESTANTE_DATA` per la cartella dei dati (predefinita `data/` nel progetto). Il server ascolta solo su `127.0.0.1`.
@@ -373,7 +373,7 @@ Le legge solo il server: non arrivano mai al browser, non finiscono nei salvatag
 | Scheda | Cosa fa |
 | --- | --- |
 | Ombre e parallasse | Altezze di tutti gli edifici confrontando da quattro a dieci riprese satellitari, senza laser: quanto si spostano i tetti da una all'altra dà le proporzioni, le ombre danno i metri. Trova anche l'inclinazione di ogni ripresa, le foto pubblicate due volte, quelle cucite da più fotografie e le date sbagliate. Vedi [Ombre e parallasse](#ombre-e-parallasse) |
-| Riprese allineate a terra | La mappa resta ferma e ogni ripresa si legge dove il suo suolo combacia con lei; i tetti leggono la foto più in là, secondo l'inclinazione. Se la ripresa è cucita da più fotografie, ognuna ha il suo posto, la sua data e la sua inclinazione. Dal confronto fra le riprese, o dal laser dove c'è. Vedi [Il suolo al suo posto](#il-suolo-al-suo-posto) |
+| Riprese allineate a terra | La mappa resta ferma e ogni ripresa si legge dove il suo suolo combacia con lei; i tetti leggono la foto più in là, secondo l'inclinazione. Se la ripresa è cucita da più fotografie, ognuna ha il suo posto, la sua data e la sua inclinazione. Dal confronto fra le riprese, che parte da solo la prima volta che apri un luogo, o dal laser dove c'è. Vedi [Il suolo al suo posto](#il-suolo-al-suo-posto) |
 | Riprese | Legge tutti gli scatti insieme: altezze da più soli con margine d'errore, edifici datati fra due riprese, disaccordi fra mappa e ombre |
 | Laser | Impronte GEDI sul riquadro, ritagliate da NASA: misura quanto sbaglia ogni fonte di altezza e può fissare quelle non mappate |
 | Rilievo | Differenza fra NASADEM (2000) e Copernicus (circa 2011–2015): cosa è cresciuto o scomparso a grana di 30 m |
@@ -879,6 +879,18 @@ Quando lo scarto a terra è noto, il pulsante **Allinea le riprese a terra e ric
 - **Quello che hai segnato segue la foto**, e torna dov'era se togli l'allineamento. Il punto scelto resta alla sua coordinata.
 
 Lo scarto viene da due strade: dal confronto fra le riprese (scheda **Ombre e parallasse**), che le allinea tutte in una volta, o dal laser (scheda **Inclinazione**), che allinea quella aperta. Il laser vale solo se due metà del riquadro, misurate separatamente, concordano entro 2 m.
+
+**Lo cerca da solo.** La prima volta che apri un luogo il programma confronta le riprese in sottofondo, mentre cammini: un'etichetta in alto a destra dice a che punto è. Se il suolo della ripresa aperta risulta fuori posto di più di 0,8 m, un avviso dice di quanto e propone di allinearlo: **Y** allinea e ricarica, **U** lascia tutto com'è.
+
+![Tolosa: l'avviso che propone di allineare il suolo](docs/screenshots/avviso-allineamento.jpg)
+
+- **Decidi tu.** Senza una risposta il mondo non cambia. Le altezze degli edifici non vengono toccate: si applicano solo dal Laboratorio, perché in qualche città possono peggiorare.
+- **Una volta per luogo.** Chi ha già misurato, allineato, rifiutato o tolto l'allineamento non viene più interrogato. Il pulsante del Laboratorio resta.
+- **Parte solo dove può servire:** almeno tre riprese satellitari datate, e quella aperta fra loro. Dove il luogo si apre su un'ortofoto aerea, come ad Amsterdam e a Utrecht, o su un'immagine caricata, non parte. A Manchester ha misurato e non ha proposto nulla, perché i tetti non bastavano a confermare il risultato.
+- **Quanto dura.** A Tolosa, Lione e Manchester da uno a due minuti e mezzo, con il computer occupato anche da altro. Il calcolo sta in un processo a parte, e mentre gira la camminata prosegue.
+- **Si spegne** da *Regola*, con **Cerca da solo l'allineamento al suolo**, e si ferma dal Laboratorio.
+
+**La stessa ripresa dà ora sempre la stessa misura.** Le tessere della foto si disegnavano nell'ordine in cui arrivavano dalla rete, e lungo i loro bordi i pixel cambiavano di poco a ogni apertura. A Manchester bastava a far variare fra il 48 e il 59% i tetti ritrovati di una ripresa, attorno alla soglia del 50%. Ora l'ordine è fisso, e due misure di seguito danno gli stessi numeri.
 
 Distanza a terra fra foto e mappa in sette città (Parigi, Lione, Anversa, Nizza, Rennes, Montpellier, Nantes), giudicata col laser:
 
