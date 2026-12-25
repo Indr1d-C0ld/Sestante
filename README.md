@@ -80,7 +80,7 @@ Senza chiavi funziona già tutto ciò che usa fonti libere: la sezione [Chiavi p
 | --- | --- |
 | `npm start` | Server di produzione sulla porta 4173, con la build in `dist/` |
 | `npm run dev` | Sviluppo con Vite e ricarica a caldo (usa anche la porta successiva) |
-| `npm test` | I 226 test, su scene sintetiche di cui si conosce la verità |
+| `npm test` | I 227 test, su scene sintetiche di cui si conosce la verità |
 | `npm run typecheck` | Controllo dei tipi |
 
 Variabili d'ambiente: `PORT` per la porta, `SESTANTE_DATA` per la cartella dei dati (predefinita `data/` nel progetto). Il server ascolta solo su `127.0.0.1`.
@@ -916,6 +916,21 @@ Negli altri cinque (Amsterdam, Basilea, Birmingham, Ginevra, Manchester) le alte
 
 In quattro è giusto così. **Tolone invece sbaglia e il programma non se ne accorge:** lì pochi edifici hanno i piani sulla mappa, e manca il termine di confronto.
 
+**Riprese stirate.** A Tolone l'errore non sta solo nella scala: con quella giusta resterebbero 3,1 m. Segue invece la posizione: da un lato del riquadro gli edifici risultavano troppo alti, dal lato opposto troppo bassi. La pendenza del terreno non lo spiega (correlazione 0,15). La spiegazione più probabile è che le riprese siano un po' stirate l'una rispetto all'altra: lungo l'inclinazione, uno stiramento somiglia a tetti che crescono da un lato all'altro. I tetti da soli non possono distinguerlo, le strade sì. Con almeno cinque riprese il programma misura quanto si spostano strade e cortili in riquadri di 150 m, lasciando fuori ciò che gli edifici inclinati possono coprire, e toglie dalle altezze l'inclinazione trovata. Ne toglie solo la parte sicura, cioè quella che resta escludendo una ripresa alla volta.
+
+Errore tipico contro il laser, prima e dopo, nelle città dove cambia di almeno 5 cm:
+
+| Centro di | Prima | Dopo | | Centro di | Prima | Dopo |
+| --- | --- | --- | --- | --- | --- | --- |
+| Tolone | 3,42 m | 2,83 m | | Sheffield | 2,38 m | 2,26 m |
+| Bordeaux | 2,17 m | 1,67 m | | Tolosa | 2,02 m | 1,97 m |
+| Nantes | 2,06 m | 1,85 m | | Anversa | 1,71 m | **1,79 m** |
+| Reims | 1,64 m | 1,47 m | | Lione | 1,33 m | **1,45 m** |
+| Lilla | 1,89 m | 1,75 m | | Nizza | 1,00 m | **1,36 m** |
+| Parigi | 1,97 m | 1,83 m | | | | |
+
+Sulle venti città accettate prima e dopo la media passa da 1,92 a 1,85 m: poco. **Tre peggiorano, e Nizza più delle altre.** Inoltre **Montpellier, che era rifiutata, ora è accettata con un errore di 2,8 m**, e non dovrebbe: contando anche lei la media è 1,90 m. Il laser non entra nel calcolo, serve solo a giudicarlo. Una prima versione, che usava pezzi di suolo di 30 m, peggiorava la media e portava Tolosa a 3,6 m: è stata scartata. Il calcolo dura circa un quinto in più. Le tabelle qui sopra sono precedenti a questa correzione.
+
 **Foto doppie e date sbagliate.** L'archivio pubblica a volte la stessa fotografia con due date. Ad Anversa quella del 28 giugno 2018 è la stessa del 15 settembre 2016, a Nizza quella del 10 agosto 2018 è la stessa del 27 agosto 2015. Le ombre dicono quale data è vera: ad Anversa, col sole di fine giugno, gli edifici dovrebbero essere alti 1,8 volte tanto. La scheda lo segnala.
 
 **L'inclinazione senza rilievo.** Lo stesso calcolo dà l'inclinazione assoluta di ogni ripresa. Nella città sintetica dei test torna entro 0,08 metri per metro. Insieme trova di quanto il suolo della foto è spostato rispetto alla mappa: è quello che serve per rimetterlo al suo posto.
@@ -1164,7 +1179,7 @@ Tecnologie: Node con TypeScript nativo e `node:sqlite` sul server; React 19, Map
 - Dove SRTM ha già registrato una struttura massiccia, come le piramidi di Giza, il rilievo e l'edificio mappato si sovrappongono.
 - Le altezze lette dalle ombre risentono dell'inclinazione del satellite e di ciò su cui cade l'ombra: sono stime, e la scheda ne riporta l'attendibilità. Misurano il livello della gronda, non il colmo. Dove asfalto al sole e in ombra non si distinguono, come nel riquadro di Parigi, lo scarto tipico supera i 7 m: la lastra viene segnalata e quelle letture non decidono l'altezza dell'edificio.
 - Lo spostamento della mappa rispetto al rilievo si corregge solo se è comune a tutto il riquadro: una sagoma sbagliata per conto suo resta letta dove sta. Gli edifici larghi due o tre metri possono prendere l'altezza del muro accanto.
-- Ombre e parallasse vuole almeno quattro fotografie satellitari diverse per le altezze e tre per il suolo: fra venticinque centri con un rilievo laser, venti ne avevano quattro e ventuno tre. Non legge i tetti sotto i 90 m² né quelli a meno di 21 m dal bordo del riquadro, dà un'altezza sola per sagoma, e la sua scala porta un errore di circa il 10% comune a tutti gli edifici. Dove gli edifici a gradoni sono molti, come a Leeds, si rifiuta. Il giudizio che dà di sé può però sbagliare: a Tolone accetta altezze fuori di 3,4 m.
+- Ombre e parallasse vuole almeno quattro fotografie satellitari diverse per le altezze e tre per il suolo: fra venticinque centri con un rilievo laser, venti ne avevano quattro e ventuno tre. Non legge i tetti sotto i 90 m² né quelli a meno di 21 m dal bordo del riquadro, dà un'altezza sola per sagoma, e la sua scala porta un errore di circa il 10% comune a tutti gli edifici. Dove gli edifici a gradoni sono molti, come a Leeds, si rifiuta. Il giudizio che dà di sé può però sbagliare: a Tolone e a Montpellier accetta altezze fuori di 2,8 m.
 - L'allineamento a terra vuole una ripresa con una sola geometria, o cucita da fotografie che i tetti confermano una per una. Le altre restano appoggiate ai tetti, col suolo qualche metro fuori posto. Va chiesto dal Laboratorio: non parte da solo all'apertura. La misura legge un quadrato di al massimo 800 m di lato attorno a te: se fuori da lì il riquadro mostra un'altra fotografia, la ripresa non si allinea. I contorni e le date vengono da Esri, che a volte risponde in un minuto o non risponde: senza contorni la ripresa conta come una sola ma le si chiede di più, senza data non si confronta, e la scheda dice l'una e l'altra cosa. Il laser non allinea le riprese cucite.
 - La datazione degli edifici può sbagliare con alberi e cantieri, e sul Colosseo non esiste una verità di confronto: ogni voce riporta la certezza e va controllata a occhio. Gli scatti con la sola data di pubblicazione non contribuiscono.
 - Il banco delle ombre si confonde dove altri edifici o alberi proiettano ombra sulla stessa zona.

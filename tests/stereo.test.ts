@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { contradicted, consensus, fitStep, FOUND_NEEDED, reachOf, likeness, SHADOW_SHORTFALL, stereoHeights, storeysHeight, wholePlate, withStoreys, type StereoInput } from "../src/vision/stereo.ts";
+import { contradicted, consensus, fitStep, FOUND_NEEDED, groundTilt, reachOf, likeness, SHADOW_SHORTFALL, stereoHeights, storeysHeight, wholePlate, withStoreys, type StereoInput } from "../src/vision/stereo.ts";
 import { CELL, footprints, HOUSES, LAT, LON, middle, N, photograph, SHOTS, speckle } from "./town.ts";
 
 let made: ReturnType<typeof stereoHeights> | null = null;
@@ -129,4 +129,28 @@ test("ombre e piani in disaccordo: con poche fotografie le altezze si rifiutano,
   assert.equal(contradicted(5, 16.5, 21.4), false);
   assert.equal(contradicted(3, 17.4, 16.3), false);
   assert.equal(contradicted(3, 20.5, null), false);
+});
+
+test("le riprese stirate l'una sull'altra si riconoscono dalle strade, il disaccordo no", () => {
+  const leans = [[0.3, 0], [-0.3, 0.1], [0, 0.3], [0.1, -0.3], [-0.1, -0.1], [0.2, 0.2]];
+  const g = { lx: Float64Array.from(leans, (l) => l[0]!), ly: Float64Array.from(leans, (l) => l[1]!) };
+  // Every plate stretched along its own lean, as if heights grew by a hundredth of a unit per metre eastwards.
+  const seen = (stretch: (plate: number, x: number, y: number) => [number, number]) => {
+    const moves = [];
+    for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) for (const x of [-200, -100, 0, 100, 200]) for (const y of [-200, 0, 200]) {
+      const [a, b] = [stretch(i, x, y), stretch(j, x, y)];
+      // A shift of the pair's own, and one window in fifteen that saw a car park fill up.
+      const wrong = x === 0 && y === 0 ? 4 : 0;
+      moves.push({ i, j, x, y, dx: b[0] - a[0] + 0.3 + wrong, dy: b[1] - a[1] - 0.2, w: 0.3 });
+    }
+    return moves;
+  };
+  const tilted = groundTilt(seen((p, x) => [0.01 * x * leans[p]![0]!, 0.01 * x * leans[p]![1]!]), 6, 600, g)!;
+  assert.ok(Math.abs(tilted.x - 0.01) < 0.001 && Math.abs(tilted.y) < 0.001, `${tilted.x}, ${tilted.y}`);
+  assert.ok(tilted.sure > 0.9, `${tilted.sure}`);
+  // One plate alone stretched: leaving it out takes the tilt away, so little of it is believed.
+  const alone = groundTilt(seen((p, x) => (p === 0 ? [0.01 * x, 0] : [0, 0])), 6, 600, g)!;
+  assert.ok(alone.sure < 0.4, `${alone.sure}`);
+  // Too few plates to leave one out.
+  assert.equal(groundTilt(seen(() => [0, 0]).filter((m) => m.j < 4), 4, 600, g), null);
 });

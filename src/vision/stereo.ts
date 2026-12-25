@@ -88,6 +88,8 @@ export type StereoResult = {
   scatter: number;
   /** Largest difference of lean between two plates, metres per metre. */
   opening: number;
+  /** Tilt of the heights found on the ground, metres from one side of the square to the other, and the share of it taken out. */
+  tilt?: { x: number; y: number; sure: number };
   reason: string | null;
 };
 
@@ -552,6 +554,139 @@ function seers(frames: Frame[], roof: Patch, g: Geometry, rel: number, w: number
  * Tries every height for one roof: at the right one all plates show the same roof. Each pair of plates adds the
  * likelihood of its own correlation, so a plate in which the roof was rebuilt is only silent, not misleading.
  */
+/** Fewer plates than this and leaving one out says nothing of the rest. */
+const PLATES_FOR_TILT = 5;
+/** Measures on open ground that a tilt needs. */
+const GROUND_FOR_TILT = 25;
+/** Metres beyond which a movement counts less and less: a car park, a shadow of another hour. */
+const TILT_LOOSE = 0.4;
+
+export type GroundMove = { i: number; j: number; x: number; y: number; dx: number; dy: number; w: number };
+
+/**
+ * How much the heights lean over the square, per metre east and south, in the units of `g`. Plates are laid on the map by
+ * a terrain model of their own and stretch a little against each other, and a stretch along the lean looks just like roofs
+ * growing taller from one side to the other: the roofs cannot tell, the open ground between them can. `sure` is the share
+ * of the tilt worth believing: what is left once the scatter, leaving out one plate at a time, is taken from it.
+ */
+export function groundTilt(moves: GroundMove[], plates: number, size: number, g: { lx: Float64Array; ly: Float64Array }): { x: number; y: number; sure: number } | null {
+  if (plates < PLATES_FOR_TILT || moves.length < GROUND_FOR_TILT) return null;
+  const solve = (left: number) => {
+    const rows = moves.filter((m) => m.i !== left && m.j !== left);
+    const pairs = new Map<number, number>();
+    for (const m of rows) if (!pairs.has(m.i * plates + m.j)) pairs.set(m.i * plates + m.j, 2 * plates + pairs.size);
+    // A stretch east and one south for every plate, and a shift for every pair.
+    const n = 2 * plates + pairs.size;
+    let k: Float64Array = new Float64Array(n * 2);
+    let weight = rows.map((m) => m.w);
+    for (let it = 0; it < 12; it++) {
+      const A = new Float64Array(n * n);
+      const b = new Float64Array(n * 2);
+      for (let c = 0; c < n; c++) A[c * n + c] = c < 2 * plates ? 0.02 * size * size : 1e-6;
+      const terms = (m: GroundMove) => [[2 * m.j, m.x], [2 * m.j + 1, m.y], [2 * m.i, -m.x], [2 * m.i + 1, -m.y], [pairs.get(m.i * plates + m.j)!, 1]] as const;
+      rows.forEach((m, r) => {
+        const of = terms(m);
+        for (const [c, v] of of) {
+          for (const [d, u] of of) A[c * n + d]! += weight[r]! * v * u;
+          b[c * 2]! += weight[r]! * v * m.dx;
+          b[c * 2 + 1]! += weight[r]! * v * m.dy;
+        }
+      });
+      k = solve2(A, b, n);
+      weight = rows.map((m) => {
+        let [ex, ey] = [m.dx, m.dy];
+        for (const [c, v] of terms(m)) {
+          ex -= v * k[c * 2]!;
+          ey -= v * k[c * 2 + 1]!;
+        }
+        return m.w / Math.sqrt(1 + (ex * ex + ey * ey) / TILT_LOOSE ** 2);
+      });
+    }
+    const kept = Array.from({ length: plates }, (_, p) => p).filter((p) => p !== left);
+    const mx = kept.reduce((s, p) => s + g.lx[p]!, 0) / kept.length;
+    const my = kept.reduce((s, p) => s + g.ly[p]!, 0) / kept.length;
+    let [x, y, all] = [0, 0, 0];
+    for (const p of kept) {
+      const [lx, ly] = [g.lx[p]! - mx, g.ly[p]! - my];
+      x += k[4 * p]! * lx + k[4 * p + 1]! * ly;
+      y += k[4 * p + 2]! * lx + k[4 * p + 3]! * ly;
+      all += lx * lx + ly * ly;
+    }
+    return { x: x / (all + 1e-9), y: y / (all + 1e-9) };
+  };
+  const whole = solve(-1);
+  const without = Array.from({ length: plates }, (_, p) => solve(p));
+  const mean = { x: without.reduce((s, v) => s + v.x, 0) / plates, y: without.reduce((s, v) => s + v.y, 0) / plates };
+  const doubt = ((plates - 1) / plates) * without.reduce((s, v) => s + (v.x - mean.x) ** 2 + (v.y - mean.y) ** 2, 0);
+  return { ...whole, sure: Math.max(0, 1 - doubt / (whole.x ** 2 + whole.y ** 2 + 1e-12)) };
+}
+
+/**
+ * How streets and yards moved from one plate to another beyond the shift the whole plate has, in windows of 150 m. Left
+ * out is the ground any building may cover in either plate, leaning as they do with half again the `usual` height.
+ */
+function streetMoves(frames: Frame[], built: Uint8Array, g: Geometry, usual: number, w: number, h: number, cell: number, avoid: Uint8Array | undefined, comparable: (i: number, j: number) => boolean): GroundMove[] {
+  const hiddenIn = frames.map((_, p) => {
+    const out = new Uint8Array(w * h);
+    const [lx, ly] = [(g.lx[p]! * usual * 1.5) / cell, (g.ly[p]! * usual * 1.5) / cell];
+    const steps = Math.max(1, Math.ceil(Math.hypot(lx, ly) / 2));
+    for (let s = 0; s <= steps; s++) {
+      const dx = Math.round((lx * s) / steps);
+      const dy = Math.round((ly * s) / steps);
+      for (let y = Math.max(0, -dy); y < Math.min(h, h - dy); y++) for (let x = Math.max(0, -dx); x < Math.min(w, w - dx); x++) if (built[y * w + x]) out[(y + dy) * w + x + dx] = 1;
+    }
+    return out;
+  });
+  const side = Math.round(150 / cell);
+  const rim = Math.round(24 / cell);
+  const reach = Math.round(5 / cell / 2) * 2;
+  const across = reach + 1;
+  const out: GroundMove[] = [];
+  for (let i = 0; i < frames.length; i++) for (let j = i + 1; j < frames.length; j++) {
+    if (!comparable(i, j)) continue;
+    const [ax, ay, bx, by] = [g.sx[i]!, g.sy[i]!, g.sx[j]!, g.sy[j]!].map((v) => Math.round(v / cell)) as [number, number, number, number];
+    for (let y0 = rim; y0 + side <= h - rim; y0 += side >> 1) for (let x0 = rim; x0 + side <= w - rim; x0 += side >> 1) {
+      const cells: number[] = [];
+      for (let y = y0; y < y0 + side; y += 2) for (let x = x0; x < x0 + side; x += 2) {
+        const k = y * w + x;
+        if (built[k] || hiddenIn[i]![k] || hiddenIn[j]![k] || avoid?.[k]) continue;
+        if (frames[i]!.seen && !frames[i]!.seen![(y + ay) * w + x + ax]) continue;
+        if (frames[j]!.seen && !frames[j]!.seen![(y + by) * w + x + bx]) continue;
+        cells.push(k);
+      }
+      if (cells.length < 900) continue;
+      const sample = (limit: number) => {
+        const list = thin(cells, limit);
+        const [xs, ys] = [Int32Array.from(list, (k) => (k % w) + ax), Int32Array.from(list, (k) => Math.floor(k / w) + ay)];
+        const of = template(frames[i]!.fine, w, xs, ys);
+        return (dx: number, dy: number) => correlate(of, frames[j]!.fine, w, h, xs, ys, bx - ax + dx, by - ay + dy);
+      };
+      const rough = sample(1500);
+      const map = new Float32Array(across * across);
+      for (let q = 0; q < map.length; q++) map[q] = rough((q % across) * 2 - reach, Math.floor(q / across) * 2 - reach);
+      const fine = sample(5000);
+      let best = { v: -1, x: 0, y: 0 };
+      for (const q of [...map.keys()].sort((m, n) => map[n]! - map[m]!).slice(0, 4)) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const [x, y] = [(q % across) * 2 - reach + dx, Math.floor(q / across) * 2 - reach + dy];
+        const v = fine(x, y);
+        if (v > best.v) best = { v, x, y };
+      }
+      if (best.v < 0.25 || Math.max(Math.abs(best.x), Math.abs(best.y)) > reach - 2) continue;
+      let rival = -1;
+      for (let q = 0; q < map.length; q++) if (Math.hypot((q % across) * 2 - reach - best.x, Math.floor(q / across) * 2 - reach - best.y) > 4) rival = Math.max(rival, map[q]!);
+      if (best.v - rival < 0.05) continue;
+      const between = (before: number, after: number) => {
+        const bend = before - 2 * best.v + after;
+        return bend < -1e-6 ? clamp((0.5 * (before - after)) / bend, -0.5, 0.5) : 0;
+      };
+      const dx = best.x + between(fine(best.x - 1, best.y), fine(best.x + 1, best.y));
+      const dy = best.y + between(fine(best.x, best.y - 1), fine(best.x, best.y + 1));
+      out.push({ i, j, x: (x0 + side / 2) * cell, y: (y0 + side / 2) * cell, dx: dx * cell, dy: dy * cell, w: best.v ** 2 });
+    }
+  }
+  return out;
+}
+
 function sweep(frames: Frame[], roof: Roof, g: Geometry, w: number, h: number, cell: number, edgeWeight: number, rels: number[]) {
   const K = frames.length;
   const n = roof.x.length;
@@ -1243,6 +1378,15 @@ function compare(input: StereoInput, onStep: (text: string, share: number) => vo
   picks = read(0.15, REL, "Affino le altezze", 0.7, 0.77);
   const shares = foundShares(frames, roofs, picks, g, w, h, cell);
 
+  // The plates' stretch against each other, read on the ground, taken out of the heights around the middle of the roofs.
+  const middle = (p: Patch) => [(quantile([...p.x], 0.5) * cell), (quantile([...p.y], 0.5) * cell)] as const;
+  const roofAt = roofs.map(middle);
+  const [midX, midY] = [quantile(roofAt.map((c) => c[0]), 0.5), quantile(roofAt.map((c) => c[1]), 0.5)];
+  const usual = quantile(picks.filter((p) => p.sure).map((p) => p.rel), 0.5) || 1;
+  const streets = own.length < PLATES_FOR_TILT ? [] : streetMoves(frames, built, g, usual, w, h, cell, input.avoid, (i, j) => views[own[i]!]!.plate !== views[own[j]!]!.plate);
+  const tilt = groundTilt(streets.map((m) => ({ ...m, x: m.x - midX, y: m.y - midY })), own.length, Math.max(w, h) * cell, g);
+  if (tilt) picks.forEach((p, q) => (p.rel = Math.max(REL_FROM, p.rel - tilt.sure * (tilt.x * (roofAt[q]![0] - midX) + tilt.y * (roofAt[q]![1] - midY)))));
+
   // Everything so far in units of the median building.
   const unit = quantile(picks.filter((p) => p.sure).map((p) => p.rel), 0.5) || 1;
   for (const p of picks) {
@@ -1309,6 +1453,7 @@ function compare(input: StereoInput, onStep: (text: string, share: number) => vo
     agree: photos,
     scatter: shade.scatter,
     opening: opening / metre,
+    ...(tilt ? { tilt: { x: (tilt.x / unit) * metre * w * cell, y: (tilt.y / unit) * metre * h * cell, sure: tilt.sure } } : {}),
     reason:
       clear < CLEAR_NEEDED
         ? `Solo il ${percent(clear)} dei tetti ha un'altezza netta, sotto il ${percent(CLEAR_NEEDED)}: qui gli edifici sono troppo a gradoni, o le riprese guardano tutte dallo stesso lato.`
