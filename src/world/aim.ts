@@ -221,7 +221,7 @@ export class Aim {
     }
     const band = Math.round(Math.log2(Math.max(2, hit.dist * k)) * 3);
     const color = f.sourceColor(b);
-    const key = `${corner}|${band}|${color}|${b.height}|${f.every ?? 0}`;
+    const key = `${corner}|${band}|${color}|${b.height}|${b.carries ?? 0}|${f.every ?? 0}`;
     if (b === this.outlined && key === this.outlineKey) return;
     this.outlined = b;
     this.outlineKey = key;
@@ -260,7 +260,7 @@ export class Aim {
     this.outline.done();
     // Never above the frame: on a tall building seen from its foot the label stays within sight.
     const reach = f.eye.y + away * 0.36;
-    this.height.set(`${b.height.toFixed(1)} m`, { x, y: Math.max(y0 + 1, Math.min((y0 + y1) / 2, reach)), z }, color);
+    this.height.set(`${(b.carries ?? b.height).toFixed(1)} m`, { x, y: Math.max(y0 + 1, Math.min((y0 + y1) / 2, reach)), z }, color);
   }
 
   private drawMeasure(f: AimFrame, hit: Hit | null, k: number) {

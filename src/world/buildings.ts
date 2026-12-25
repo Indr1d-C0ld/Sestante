@@ -7,9 +7,10 @@ import { pieceSeeing, type Piece } from "../core/parts.ts";
 import { PLATE_GLSL, PROJECT_GLSL, PROV_GLSL, shade } from "./shading.ts";
 import { distanceToRings, nearRectangle, STEEP_REACH, steepShape, surveyedRoof } from "../core/roofs.ts";
 import { cutFace, type Skeleton } from "../core/skeleton.ts";
+import { belfry, materialColour, monumentOf, roofMaterialColour, wallMaterial } from "../core/monuments.ts";
 
 const NAMED: Record<string, number> = {
-  white: 0xece7dc, black: 0x2c2c2c, grey: 0x8f8f8c, gray: 0x8f8f8c, red: 0xa0463a, brown: 0x7a5a42, beige: 0xcbb99a, yellow: 0xd7bd6c,
+  white: 0xece7dc, black: 0x2c2c2c, grey: 0x8f8f8c, gray: 0x8f8f8c, darkgrey: 0x55565a, darkgray: 0x55565a, lightgrey: 0xc4c4c0, lightgray: 0xc4c4c0, darkslategray: 0x3c4a4e, red: 0xa0463a, brown: 0x7a5a42, beige: 0xcbb99a, yellow: 0xd7bd6c,
   orange: 0xcf8a4c, pink: 0xd4a39a, sand: 0xc8ae80, cream: 0xe2d6b8, tan: 0xb89a70, green: 0x6d8a5c, blue: 0x6a84a0, ivory: 0xe8e1cd, maroon: 0x7a3b32,
 };
 
@@ -21,21 +22,23 @@ function hashString(text: string) {
 
 const PLASTER = [0xd8c9a7, 0xcdb793, 0xc9a982, 0xdfd5be, 0xbf9d7a, 0xd3b9a0, 0xb8a58a, 0xe2d9c6, 0xc4a78f, 0xc2836a];
 
+/** A colour as the map writes it, or null for one unknown here. */
+const namedColour = (text: string | undefined) => (text && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(text) ? text : text ? (NAMED[text.toLowerCase()] ?? null) : null);
+
+/** What covers a spire or a dome, where the map says it: from above the plate holds a few pixels of it, smeared all down its sides. */
+function roofPaint(building: Building) {
+  if (!monumentOf(building.tags) || !["pyramidal", "cone", "dome", "onion", "round"].includes(building.roofShape)) return null;
+  if (building.roofHeight < Math.sqrt(building.area) * 0.6) return null;
+  const said = namedColour(building.tags["roof:colour"]) ?? roofMaterialColour(building.tags);
+  return said ? new THREE.Color(said) : null;
+}
+
 function wallColor(building: Building) {
   const tags = building.tags;
   const colour = tags["building:colour"] ?? tags["building:color"];
-  const material = tags["building:material"] ?? "";
-  if (colour) {
-    if (colour.startsWith("#")) return new THREE.Color(colour);
-    const named = NAMED[colour.toLowerCase()];
-    if (named) return new THREE.Color(named);
-  }
-  if (material === "brick") return new THREE.Color(0x9c5b45);
-  if (material === "stone" || material === "limestone" || material === "marble") return new THREE.Color(0xc2b59a);
-  if (material === "glass") return new THREE.Color(0x9fb2b8);
-  if (material === "concrete") return new THREE.Color(0xa9a59b);
-  if (material === "metal") return new THREE.Color(0x98a0a4);
-  if (material === "wood") return new THREE.Color(0x8e6c4a);
+  const said = namedColour(colour) ?? materialColour(tags);
+  if (said) return new THREE.Color(said);
+  if (monumentOf(tags)) return new THREE.Color(0xbfae8e);
   if (tags.historic || tags["building:architecture"] === "antique" || tags.ruins === "yes") return new THREE.Color(0xbfae8e);
   const kind = tags.building ?? "";
   if (kind === "industrial" || kind === "warehouse") return new THREE.Color(0xa6a59c);
@@ -43,7 +46,7 @@ function wallColor(building: Building) {
   return new THREE.Color(PLASTER[Math.floor(hashString(familyId(building.id)) * PLASTER.length)]!);
 }
 
-/** 0 plaster with windows, 1 glazed curtain wall, 2 industrial panels, 3 arcaded stone, 4 plain ancient wall. */
+/** 0 plaster with windows, 1 glazed curtain wall, 2 industrial panels, 3 arcaded stone, 4 plain ancient wall, 5 and 6 the tall pointed windows of churches and belfries, in stone and in brick. */
 function wallStyle(building: Building) {
   const tags = building.tags;
   const kind = tags.building ?? "";
@@ -51,13 +54,17 @@ function wallStyle(building: Building) {
   if (building.source === "ripresa") return 4;
   const antique = tags["building:architecture"] === "antique" || tags["historic:civilization"] === "ancient_roman" || tags.ruins === "yes" || kind === "ruins";
   if (kind === "amphitheatre" || tags.historic === "amphitheatre" || (antique && building.height > 14)) return 3;
-  if (antique || tags.historic === "ruins" || tags.historic === "archaeological_site" || tags.historic === "tomb" || tags.historic === "castle" || tags.historic === "fort") return 4;
+  if (antique || tags.historic === "ruins" || tags.historic === "archaeological_site" || tags.historic === "tomb" || tags.historic === "fort") return 4;
+  const material = wallMaterial(tags);
+  if (material === "glass" || material === "mirror") return 1;
+  const monument = monumentOf(tags);
+  if (monument === "fortezza" || (monument === "torre" && !belfry(tags))) return 4;
+  if (monument) return building.height - building.roofHeight - building.minHeight < 5 ? 4 : /brick/.test(material) ? 6 : 5;
   if (["pyramid", "tomb", "temple", "ruins", "castle", "fort", "tower", "bunker", "wall", "tumulus", "mausoleum"].includes(kind)) return 4;
-  if (kind === "church" || kind === "cathedral" || kind === "basilica" || kind === "chapel") return 4;
   if (kind === "industrial" || kind === "warehouse" || kind === "shed" || kind === "garage" || kind === "garages" || kind === "barn" || kind === "service") return 2;
   if ((kind === "office" || kind === "commercial") && levels >= 5) return 1;
-  if (levels >= 16) return 1;
-  if (tags["building:material"] === "glass") return 1;
+  // Tall and nothing more said: glass, unless the map says what it is made of or that it is a tower.
+  if (levels >= 16 && !material && tags.man_made !== "tower") return 1;
   return 0;
 }
 
@@ -78,6 +85,9 @@ class Sink {
   stamp: [number, number] = [0, 1];
   /** Ground level of the current building: a roof's height above it decides where a leaning satellite saw it. */
   groundY = 0;
+
+  /** What the roof is covered with, when the map says so and the plate cannot show it. */
+  paint: THREE.Color | null = null;
 
   vert(x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number, c: THREE.Color, floorH: number, style: number, seed: number) {
     this.pos.push(x, y, z);
@@ -115,6 +125,13 @@ function ensureCCW(ring: number[]) {
   return area >= 0 ? ring : reverseRing(ring);
 }
 
+/** A ring a hair larger, scaled about its middle. */
+function swollen(ring: number[], area: number, by: number) {
+  const c = centroid(ring);
+  const k = 1 + by / Math.max(1, Math.sqrt(area) / 2);
+  return ring.map((v, i) => (i % 2 ? c.z + (v - c.z) * k : c.x + (v - c.x) * k));
+}
+
 function reverseRing(ring: number[]) {
   const out: number[] = [];
   for (let i = ring.length - 2; i >= 0; i -= 2) out.push(ring[i]!, ring[i + 1]!);
@@ -122,7 +139,7 @@ function reverseRing(ring: number[]) {
 }
 
 /** The width of a bay for each style of facade, as the shaders draw it; stone and sheet have none to keep whole. */
-export const bayWidth = (style: number, seed: number) => (style < 0.5 ? 3.5 + seed * 1.7 : style < 1.5 ? 2.8 : style > 2.5 && style < 3.5 ? 6.6 : 0.3);
+export const bayWidth = (style: number, seed: number) => (style < 0.5 ? 3.5 + seed * 1.7 : style < 1.5 ? 2.8 : style > 2.5 && style < 3.5 ? 6.6 : style > 4.5 ? 4.8 + seed : 0.3);
 
 function addWalls(sink: Sink, ring: number[], yBase: number, yTop: number, color: THREE.Color, floorH: number, style: number, seed: number, flip: boolean, groundRef: number) {
   const n = ring.length / 2;
@@ -178,7 +195,7 @@ function triNormal(a: number[], b: number[], c: number[]) {
 
 function addRoofTri(sink: Sink, a: number[], b: number[], c: number[], color: THREE.Color, seed: number) {
   const n = triNormal(a, b, c);
-  const add = (p: number[]) => sink.vert(p[0]!, p[1]!, p[2]!, n[0]!, n[1]!, n[2]!, 0, 0, color, 1, 0, seed);
+  const add = (p: number[]) => sink.vert(p[0]!, p[1]!, p[2]!, n[0]!, n[1]!, n[2]!, 0, 0, sink.paint ?? color, 1, sink.paint ? 1 : 0, seed);
   // Facing up from above matters more than winding consistency here: materials are double sided on roofs.
   const ia = add(a);
   const ib = add(b);
@@ -526,6 +543,27 @@ const WALL_MAP = /* glsl */ `
     c = mix(c, mix(vec3(.13, .105, .08), vec3(.035, .03, .025), deep), arch);
     wallRecess = arch;
     tiers *= 1.;
+  } else if (style > 4.5) {
+    // Churches and belfries: courses of stone or brick, and one tall pointed window to a bay.
+    vec2 unit = style > 5.5 ? vec2(.5, .15) : vec2(1.1, .55);
+    float blocks = smoothstep(.0, .06, abs(fract(vM.y / unit.y) - .5)) * smoothstep(.0, .03, abs(fract(vM.x / unit.x + floor(vM.y / unit.y) * .5) - .5));
+    float bay = 4.8 + seed;
+    float tier = vInfo.x;
+    c = wall * (.66 + .4 * grain) * (.82 + .18 * blocks) * (.88 + .18 * fine);
+    float hw = min(.85, tier * .085);
+    vec2 p = vec2((fract(vM.x / bay) - .5) * bay, fract(vM.y / tier) * tier - tier * .3);
+    float spring = tier * .52 - hw * 1.7;
+    // Two arcs struck from the opposite sides.
+    float half_ = p.y < spring ? hw : sqrt(max(0., 4. * hw * hw - (p.y - spring) * (p.y - spring))) - hw;
+    float inWin = step(0., p.y) * step(0., vM.y) * step(abs(p.x), half_);
+    float inFrame = step(-.2, p.y) * step(0., vM.y) * step(abs(p.x), max(half_, 0.) + .2) * step(p.y, spring + hw * 1.73 + .25);
+    c = mix(c, c * .55 + vec3(.2, .18, .15), inFrame * .55);
+    if (inWin > .5) {
+      float bar = max(step(abs(p.x), .06), step(abs(fract(p.y / 1.1) - .5), .03));
+      c = mix(vec3(.06, .065, .075), wall * .6, bar);
+      wallGlass = 1. - bar;
+      wallLit = wallGlass * step(.7, hash21(vec2(floor(vM.x / bay), seed * 9.)));
+    }
   } else {
     float blocks = smoothstep(.0, .06, abs(fract(vM.y / .55) - .5)) * smoothstep(.0, .03, abs(fract(vM.x / 1.1 + floor(vM.y / .55) * .5) - .5));
     c = wall * (.62 + .46 * grain) * (.8 + .22 * blocks) * (.86 + .22 * fine);
@@ -559,6 +597,7 @@ const ROOF_MAP = /* glsl */ `
   vec4 cls;
   // A leaning satellite saw this roof shifted by its height above the ground: read the plate where it saw it.
   vec3 albedo = plateAlbedo(vW.xz + uLeanOff + (uLean + vGround.yz * uLeanPart) * max(vW.y - vGround.x, 0.), cls);
+  if (vPaint.w > .5) albedo = vPaint.rgb;
   float dRoof = length(uCam - vW);
   float nR = texture2D(uNoise, vW.xz * .47).a;
   albedo *= mix(1., .85 + .3 * nR, (1. - smoothstep(15., 120., dRoof)) * uDetail);
@@ -607,10 +646,13 @@ export function buildBuildings(buildings: Building[], csm: CSM | null, cell = 26
     color.multiplyScalar(0.88 + seed * 0.2);
     const style = wallStyle(building);
     const rings = building.rings.map((ring, index) => (index === 0 ? ensureCCW(ring) : ring));
+    // Walls shared with the nave it stands in would flicker against them.
+    if (building.standsIn) rings[0] = swollen(rings[0]!, building.area, 0.08);
     const outer = rings[0]!;
     const c = centroid(outer);
     const bucket = bucketOf(c.x, c.z);
     bucket.walls.stamp = bucket.roofs.stamp = [SOURCE_INDEX[building.source], Math.max(0.15, Math.min(1, building.confidence))];
+    bucket.roofs.paint = roofPaint(building);
     const roofStart = bucket.roofs.pos.length / 3;
     const yTop = building.top;
     // Steep roofs (mansards and the like) over a complex plan are drawn flat at the top: their surface subdivided over
@@ -622,17 +664,21 @@ export function buildBuildings(buildings: Building[], csm: CSM | null, cell = 26
     const groundRef = yTop - building.height;
     bucket.walls.groundY = bucket.roofs.groundY = groundRef;
     const floor = building.minHeight > 0 ? groundRef + building.minHeight : building.base - 2.5;
-    const floorH = Math.max(2.8, Math.min(style === 3 ? 12 : 4.6, (building.height - building.roofHeight) / Math.max(1, building.levels)));
-    addWalls(bucket.walls, outer, floor, eave, color, floorH, style, seed, false, groundRef);
+    // The windows of a church take the whole wall, those of a tower a stage of it, counted from where its own wall starts.
+    const lancets = style > 4.5;
+    const wallRef = lancets && building.minHeight > 0 ? groundRef + building.minHeight : groundRef;
+    const wallH = eave - wallRef;
+    const floorH = lancets ? wallH / Math.max(1, Math.round(wallH / 15)) : Math.max(2.8, Math.min(style === 3 ? 12 : 4.6, (building.height - building.roofHeight) / Math.max(1, building.levels)));
+    addWalls(bucket.walls, outer, floor, eave, color, floorH, style, seed, false, wallRef);
     for (let h = 1; h < rings.length; h++) {
       const hole = ensureCCW(rings[h]!);
-      addWalls(bucket.walls, hole, floor, eave, color, floorH, style, seed, true, groundRef);
+      addWalls(bucket.walls, hole, floor, eave, color, floorH, style, seed, true, wallRef);
     }
     const shape = building.roofShape;
     const round = compact(outer) > 0.72;
     if (building.roofGrid) {
       // The surveyed roof: its shape and heights from the laser, edges at the eave where the walls end.
-      const roof = surveyedRoof(rings, building.roofGrid, eave - groundRef, yTop - groundRef);
+      const roof = surveyedRoof(rings, building.roofGrid, eave - groundRef, yTop - groundRef, building.area < 400 && building.roofHeight > 5 ? 1 : 1.5);
       const at = (k: number) => [roof.xs[k]!, groundRef + roof.ys[k]!, roof.zs[k]!];
       for (const [a, b, c] of roof.tris) addRoofTri(bucket.roofs, at(a!), at(c!), at(b!), color, seed);
     } else if (flattened) {
@@ -682,9 +728,9 @@ export function buildBuildings(buildings: Building[], csm: CSM | null, cell = 26
     new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0, envMapIntensity: 0.5, side: THREE.DoubleSide }),
     {
       key: "roofs",
-      vertexPars: "attribute vec2 aProv; attribute vec3 aGround; varying vec2 vProv; varying vec3 vGround;",
-      vertexBegin: "vProv = aProv; vGround = aGround;",
-      fragmentPars: `${PLATE_GLSL}\n${PROJECT_GLSL}\n${PROV_GLSL}\nvarying vec2 vProv;\nvarying vec3 vGround;\nuniform vec2 uLean, uLeanOff;\nuniform float uLeanPart;`,
+      vertexPars: "attribute vec2 aProv; attribute vec3 aGround; attribute vec3 aColor; attribute vec3 aInfo; varying vec2 vProv; varying vec3 vGround; varying vec4 vPaint;",
+      vertexBegin: "vProv = aProv; vGround = aGround; vPaint = vec4(aColor, aInfo.y);",
+      fragmentPars: `${PLATE_GLSL}\n${PROJECT_GLSL}\n${PROV_GLSL}\nvarying vec2 vProv;\nvarying vec3 vGround;\nvarying vec4 vPaint;\nuniform vec2 uLean, uLeanOff;\nuniform float uLeanPart;`,
       map: ROOF_MAP,
       afterNormal: LAYERS_NORMAL,
     },

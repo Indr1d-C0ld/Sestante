@@ -5,6 +5,7 @@ import { piecesOf, poseFor, type FieldSpec, type PlatePose, type PlateRef, type 
 import { fillRing, leafOff, type AnalysisInput, type AnalysisResult, type Footprint, type TreeHeightOrigin } from "../vision/analyze.ts";
 import { checkTrees, type CanopyCheck, type CanopyMap } from "../vision/canopy.ts";
 import type { WorkerReply } from "../vision/worker.ts";
+import { COVERED, monumentOf, partsCover, stackedAt, WORSHIP_RIDGE, WORSHIP_SLOPE, worshipBody, worshipShadow } from "../core/monuments.ts";
 import { aboveLevels, STOREY_MIN, storeyHeight } from "../core/storeys.ts";
 import { nearRectangle, presumedRise, presumePitched, steepShape, type RoofGrid } from "../core/roofs.ts";
 import { straightSkeleton, type Skeleton } from "../core/skeleton.ts";
@@ -54,6 +55,10 @@ export type Building = {
   roofHeight: number;
   roofTone: [number, number, number];
   isPart: boolean;
+  /** Height of the tallest thing standing on this part, when the map gave the part that height too. */
+  carries?: number;
+  /** The outline this part stands in, when that stays: a church of which the map draws only the tower apart. */
+  standsIn?: string;
   hidden: boolean;
   area: number;
   shadowHeight: number | null;
@@ -683,30 +688,46 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
   for (const feature of bundle.parts) addBuilding(feature, true);
 
   const parts = pending.filter((item) => item.isPart);
+  /** The plan a place of worship is judged by: the whole church's, also for the parts of it. */
+  const worshipArea = new Map<string, number>();
+  const mid = (ring: number[]) => {
+    let x = 0;
+    let z = 0;
+    for (let i = 0; i < ring.length; i += 2) {
+      x += ring[i]!;
+      z += ring[i + 1]!;
+    }
+    return [x / (ring.length / 2), z / (ring.length / 2)] as const;
+  };
+  const inherited = ["building", "historic", "historic:civilization", "building:architecture", "building:material", "building:colour", "roof:material", "roof:colour", "ruins", "name"];
   for (const item of pending) {
     if (item.isPart) continue;
-    const covered = parts.some((part) => {
-      let cx = 0;
-      let cz = 0;
-      const ring = part.rings[0]!;
-      for (let i = 0; i < ring.length; i += 2) {
-        cx += ring[i]!;
-        cz += ring[i + 1]!;
-      }
-      return pointInRing(cx / (ring.length / 2), cz / (ring.length / 2), item.rings[0]!);
-    });
-    if (covered) item.hidden = true;
-    for (const part of parts) {
-      let cx = 0;
-      let cz = 0;
-      const ring = part.rings[0]!;
-      for (let i = 0; i < ring.length; i += 2) {
-        cx += ring[i]!;
-        cz += ring[i + 1]!;
-      }
-      if (!pointInRing(cx / (ring.length / 2), cz / (ring.length / 2), item.rings[0]!)) continue;
-      const inherited = ["building", "historic", "historic:civilization", "building:architecture", "building:material", "building:colour", "ruins", "name"];
+    const mine = parts.filter((part) => pointInRing(...mid(part.rings[0]!), item.rings[0]!));
+    const worship = monumentOf(item.tags) === "culto";
+    if (worship) worshipArea.set(item.id, item.area);
+    if (!mine.length) continue;
+    // A church of which the map draws only the tower keeps its nave around it.
+    item.hidden = !worship || partsCover(item, mine) >= COVERED;
+    for (const part of mine) {
+      if (worship) worshipArea.set(part.id, item.area);
       for (const key of inherited) if (item.tags[key] && !part.tags[key]) part.tags = { ...part.tags, [key]: item.tags[key]! };
+    }
+    if (item.hidden) continue;
+    for (const part of mine) part.standsIn = item.id;
+    // The height written on it is its tower's.
+    const tallest = Math.max(0, ...mine.map((part) => part.tagHeight ?? 0));
+    if (item.tagHeight != null && tallest >= item.tagHeight - 1) item.tagHeight = null;
+  }
+  // Read from the map's own heights, before any of them is cut.
+  const cuts = parts.map((part) => stackedAt(part, parts));
+  for (const [k, cut] of cuts.entries()) {
+    if (cut == null) continue;
+    const base = parts[k]!;
+    Object.assign(base, { carries: base.tagHeight, tagHeight: cut, levels: 0, roofShape: "flat", roofHeight: 0 });
+    // What stands on a belfry is belfry too.
+    for (const part of parts) {
+      if (part.minHeight < cut - 1 || part.tags["tower:type"] || !base.tags["tower:type"] || !pointInRing(...mid(part.rings[0]!), base.rings[0]!)) continue;
+      part.tags = { ...part.tags, "tower:type": base.tags["tower:type"]! };
     }
   }
 
@@ -855,6 +876,12 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
     return ring.map((v, i) => v + (i % 2 ? shift.dy : shift.dx));
   };
 
+  /** What the shadows say of a building, unless no church of that size could cast one so. */
+  const believed = (item: Pending) => {
+    const read = reading.heights[item.id];
+    const area = worshipArea.get(item.id);
+    return read?.h != null && area != null && !worshipShadow(read.h, area) ? undefined : read;
+  };
   const measured: { x: number; z: number; h: number }[] = [];
   const centroid = (ring: number[]) => {
     let x = 0;
@@ -866,14 +893,15 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
     return { x: x / (ring.length / 2), z: z / (ring.length / 2) };
   };
   for (const item of pending) {
-    const read = reading.heights[item.id];
+    const read = believed(item);
     const known = item.tagHeight ?? item.levelHeight ?? (read?.h != null && read.confidence > 0.2 ? read.h : null);
     if (known != null && !item.isPart) measured.push({ ...centroid(item.rings[0]!), h: known });
   }
 
   const buildings: Building[] = pending.map((item) => {
     const rings = item.rings.map(applyShift);
-    const read = reading.heights[item.id];
+    const read = believed(item);
+    const worship = worshipArea.get(item.id);
     const kind = item.tags.building ?? item.tags["building:part"] ?? "yes";
     let height: number;
     let source: HeightSource;
@@ -892,13 +920,13 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
       confidence = read.confidence;
     } else {
       const c = centroid(item.rings[0]!);
-      const near = measured.filter((row) => Math.hypot(row.x - c.x, row.z - c.z) < 180).map((row) => row.h).sort((a, b) => a - b);
+      const near = worship != null ? [] : measured.filter((row) => Math.hypot(row.x - c.x, row.z - c.z) < 180).map((row) => row.h).sort((a, b) => a - b);
       if (near.length >= 3 && !TYPE_HEIGHTS[kind]) {
         height = near[near.length >> 1]!;
         source = "quartiere";
         confidence = 0.35;
       } else {
-        height = TYPE_HEIGHTS[kind] ?? 9;
+        height = worship != null ? Math.max(item.minHeight + 3, worshipBody(worship) * WORSHIP_RIDGE) : (TYPE_HEIGHTS[kind] ?? 9);
         source = "tipo edilizio";
         confidence = 0.2;
       }
@@ -931,7 +959,11 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
       if (skeleton === undefined) skeleton = straightSkeleton(rings);
       return skeleton !== null;
     };
-    if (!roofShape && !item.isPart) {
+    if (!roofShape && worship != null && (!item.isPart || (item.tagHeight == null && item.levelHeight == null && !item.minHeight)) && skeletonFits()) {
+      roofShape = "hipped";
+      roofFrom = "presunta";
+      roofHeight = Math.min(height * 0.45, skeleton!.deepest * WORSHIP_SLOPE);
+    } else if (!roofShape && !item.isPart) {
       // Terracotta tones from the plate suggest a pitched roof where the map says nothing; so does being a mid-sized
       // building of some height, which the laser found pitched or uneven far more often than flat.
       const reddish = tone[0] > tone[1] * 1.14 && tone[0] > tone[2] * 1.3;
@@ -942,6 +974,10 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
         roofShape = "hipped";
         roofFrom = "presunta";
       }
+    }
+    const slope = Number.parseFloat(item.tags["roof:angle"] ?? "");
+    if (!roofHeight && slope > 5 && slope < 88 && ["pyramidal", "cone"].includes(roofShape)) {
+      roofHeight = Math.min(height - item.minHeight, (Math.sqrt(item.area) / 2) * Math.tan((slope * Math.PI) / 180));
     }
     if (roofShape && roofShape !== "flat" && !roofHeight) {
       const width = Math.sqrt(item.area);

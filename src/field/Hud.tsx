@@ -18,7 +18,7 @@ export function TargetCard({ snap }: { snap: Snapshot }) {
   const rows: [string, string, string?][] = [];
   if (building) {
     const spread = building.range ? ` (${building.range[0].toFixed(0)}–${building.range[1].toFixed(0)})` : "";
-    rows.push(["altezza", `${building.height.toFixed(1)} m${spread}`]);
+    rows.push(["altezza", `${building.height.toFixed(1)} m${spread}${building.carries ? `, ${building.carries.toFixed(1)} con ciò che regge` : ""}`]);
     rows.push(["fonte", building.source, originColor(building.source)]);
     if (building.levels > 0) rows.push(["piani", `${building.levels}${building.tags["building:levels"] ? "" : " presunti"}`]);
   } else if (tree) {

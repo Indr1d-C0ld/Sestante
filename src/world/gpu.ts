@@ -398,7 +398,8 @@ export class GpuView {
     m.colorNode = Fn(() => {
       const stand = attribute("aGround", "vec3") as Any;
       const above = max(positionWorld.y.sub(stand.x), 0);
-      const { albedo } = this.plateAlbedo(positionWorld.xz.add(b.value("uLeanOff")).add(b.value("uLean").add(stand.yz.mul(b.value("uLeanPart"))).mul(above)), float(0));
+      const { albedo: seen } = this.plateAlbedo(positionWorld.xz.add(b.value("uLeanOff")).add(b.value("uLean").add(stand.yz.mul(b.value("uLeanPart"))).mul(above)), float(0));
+      const albedo = select((attribute("aInfo", "vec3") as Any).y.greaterThan(0.5), attribute("aColor", "vec3"), seen) as Any;
       const d = cameraPosition.sub(positionWorld).length();
       const n = b.sample("uNoise", positionWorld.xz.mul(0.47)).a;
       const { tone } = this.tiles(d);

@@ -450,7 +450,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
       };
       const rows: [string, string][] = [
         ["Tipo", `${tags["building"] && tags["building"] !== "yes" ? tags.building : tags["building:part"] ? "parte di edificio" : "edificio"}${b.id.includes(SURVEY_PART) ? ", una delle parti che il rilievo laser vede ad altezze diverse" : ""}`],
-        ["Altezza", `${b.height.toFixed(1)} m, ${(b.height / engine.settings.altEgoHeight).toFixed(1)} volte te`],
+        ["Altezza", `${b.height.toFixed(1)} m, ${(b.height / engine.settings.altEgoHeight).toFixed(1)} volte te${b.carries ? `; ${b.carries.toFixed(1)} m con ciò che regge` : ""}`],
         ["Fonte altezza", describe[b.source]],
         ["Piani", b.levels ? String(b.levels) : "—"],
         ["Copertura", b.roofFrom === "LiDAR" && b.roofShape === "flat" ? "troppo irregolare per una forma sola: disegnata piana, alla quota mediana del rilievo laser" : `${ROOF_NAMES[b.roofShape] ?? b.roofShape}${b.roofFrom === "presunta" ? ", presunta dalle dimensioni" : b.roofFrom === "colore" ? ", presunta dal colore della ripresa" : b.roofFrom === "LiDAR" ? ", dal rilievo laser" : b.roofFrom === "mappa" ? ", dalla mappa" : ""}`],

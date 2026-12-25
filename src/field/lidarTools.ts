@@ -3,7 +3,8 @@ import type { BenchReport, LidarReport } from "../core/types.ts";
 import { castShadows, fitSunAltitude, maskScore, resampleMask, type SurfaceGrid } from "../vision/bench.ts";
 import { leanFromSurface, type Lean } from "../vision/lean.ts";
 import { distanceToRings, insideRings, nearRectangle, roofSurfaceAt, smoothRoof, STEEP_REACH, steepShape, steepShare } from "../core/roofs.ts";
-import { familyId, SURVEY_PART, surveyedParts } from "../core/lidarParts.ts";
+import { familyId, SURVEY_PART, surveyedParts, towerCells } from "../core/lidarParts.ts";
+import { monumentOf } from "../core/monuments.ts";
 import { skeletonDepth } from "../core/skeleton.ts";
 
 const median = (values: number[]) => {
@@ -121,7 +122,7 @@ export async function applyLidar(engine: Engine, offer: LidarOffer): Promise<Lid
     if (roof.cells * 2 < row.cells) roof.sound = false;
     // An outline holding bodies of different heights, or a courtyard, gives way to the parts the survey sees. So does one
     // whose roof would pass for sound with a one-storey shop under it, raised to the eave of the rest.
-    const parts = !given && roof.cells >= 12 && !b.isPart && (!roof.sound || hasLowBody(survey, b, cells, roof.eave)) ? splitByParts(b, survey, roof.sound ? roof.eave : Infinity) : [];
+    const parts = !given && roof.cells >= 12 && !b.isPart && (!roof.sound || hasLowBody(survey, b, cells, roof.eave) || monumentOf(b.tags) === "culto") ? splitByParts(b, survey, roof.sound ? roof.eave : Infinity) : [];
     // Else the mismatch is mostly the wall next door, along the edge: the roof is read again from the cells further in.
     if (!roof.sound && !parts.length) {
       const inner = readRoof(survey, ownCells(survey, b.rings, cells));
@@ -167,7 +168,10 @@ export async function applyLidar(engine: Engine, offer: LidarOffer): Promise<Lid
   }
   engine.data.buildings.push(...added);
   engine.refreshBuildings();
-  const trees = surveyTrees(engine, surveyUnder(engine, dsm, survey.ground, cols, rows, true), built);
+  // Where the plate shows the roofs, too: a tree is read there, and the wall of a tower is not its crown.
+  const onPlate = surveyUnder(engine, dsm, survey.ground, cols, rows, true);
+  for (const b of engine.data.buildings) if (!b.hidden) for (const k of cellsInside(onPlate, b.rings)) built[k] = 1;
+  const trees = surveyTrees(engine, onPlate, built);
   tallest.sort((a, b) => b.measured - a.measured);
   return {
     provider: offer.id,
@@ -183,6 +187,9 @@ export async function applyLidar(engine: Engine, offer: LidarOffer): Promise<Lid
   };
 }
 
+/** Taller than this over a town it is a tower or a crane, not a crown. */
+const TALLEST_TREE = 40;
+
 /**
  * Trees against the survey: each takes the highest point the laser saw under the inner part of its crown, away from
  * buildings. A tree read from the plate where the laser sees nothing taller than 3 m goes: per-tree heights read from
@@ -195,7 +202,9 @@ function surveyTrees(engine: Engine, survey: Survey, built: Uint8Array) {
   const keep = engine.plate.trees.filter((tree) => {
     const top = tallestUnder(survey, tree, built);
     // Outside the survey, or all under buildings: nothing to say.
-    if (top === -Infinity) return true;
+    if (top === -Infinity || top > TALLEST_TREE) return true;
+    // As tall as a belfry and beside a building: more likely the belfry, a metre off its outline.
+    if (top > 25 && besideBuilt(survey, tree, built)) return true;
     if (top > 3) {
       tree.h = top;
       tree.origin = "laser";
@@ -210,6 +219,18 @@ function surveyTrees(engine: Engine, survey: Survey, built: Uint8Array) {
   engine.plate.trees.splice(0, engine.plate.trees.length, ...keep);
   engine.refreshTrees();
   return { measured, removed };
+}
+
+/** Whether anything built stands within three metres of the inner part of a crown. */
+function besideBuilt(survey: Survey, tree: { x: number; z: number; r: number }, built: Uint8Array) {
+  const r = Math.max(survey.cellX, tree.r * 0.7) + 3;
+  for (let z = tree.z - r; z <= tree.z + r; z += survey.cellZ) {
+    for (let x = tree.x - r; x <= tree.x + r; x += survey.cellX) {
+      const k = (x - tree.x) ** 2 + (z - tree.z) ** 2 > r * r ? -1 : cellUnder(survey, x, z);
+      if (k >= 0 && built[k]) return true;
+    }
+  }
+  return false;
 }
 
 /** The highest point the laser saw under the inner part of a crown, away from the cells in `skip`; -Infinity for none. */
@@ -284,15 +305,17 @@ function splitByParts(b: Building, survey: Survey, eave: number): Building[] {
     const { x, z } = cellCentre(survey, k);
     own[Math.round((z - patch.z0) / survey.cellZ) * patch.cols + Math.round((x - patch.x0) / survey.cellX)] = 1;
   }
-  const { parts, open } = surveyedParts({ heights: patch.heights, inside, own, outline: b.rings, cols: patch.cols, rows: patch.rows, x0: patch.x0 - patch.cell / 2, z0: patch.z0 - patch.cell / 2, cell: patch.cell });
+  const grid = { heights: patch.heights, inside, own, outline: b.rings, cols: patch.cols, rows: patch.rows, x0: patch.x0 - patch.cell / 2, z0: patch.z0 - patch.cell / 2, cell: patch.cell };
+  const { towers, count } = monumentOf(b.tags) === "culto" ? towerCells(grid) : { towers: undefined, count: 0 };
+  const { parts, open } = surveyedParts({ ...grid, towers: count ? towers : undefined });
   if (!parts.length || (parts.length < 2 && open < 12)) return [];
-  if (Number.isFinite(eave) && open < 12 && !parts.some((part) => isLow(part.median, eave))) return [];
+  if (!count && Number.isFinite(eave) && open < 12 && !parts.some((part) => isLow(part.median, eave))) return [];
   const ground0 = b.top - b.height;
   const smooth = smoothRoof(patch);
   return parts.map((part, index) => {
     const coherent = part.height - part.median <= 5;
     const area = part.cells * patch.cell * patch.cell;
-    const height = coherent ? part.height : part.median;
+    const height = part.tower?.top ?? (coherent ? part.height : part.median);
     return {
       ...b,
       id: `${b.id}${SURVEY_PART}${index}`,
@@ -302,10 +325,11 @@ function splitByParts(b: Building, survey: Survey, eave: number): Building[] {
       source: "LiDAR",
       confidence: 0.95,
       levels: Math.max(1, Math.round(part.median / 3.2)),
-      roofShape: coherent ? "rilevato" : "flat",
+      roofShape: coherent || part.tower ? "rilevato" : "flat",
       roofFrom: "LiDAR",
-      roofHeight: coherent ? Math.max(0, part.height - part.median) : 0,
-      roofGrid: coherent ? smooth : undefined,
+      roofHeight: part.tower ? height - part.tower.eave : coherent ? Math.max(0, part.height - part.median) : 0,
+      // A spire's tip is one cell: smoothing would blunt it.
+      roofGrid: part.tower ? patch : coherent ? smooth : undefined,
       isPart: true,
       hidden: false,
       area,

@@ -18,6 +18,8 @@ export type PartGrid = {
   inside: Uint8Array;
   /** 1 where the cell is far enough from the outline to be this building and not the wall next door. */
   own?: Uint8Array;
+  /** Towers and spires (towerCells), numbered from 1: each a part of its own, however steep its sides. */
+  towers?: Uint8Array;
   /** The footprint as the map draws it: where parts reach it they follow its lines, not the survey's cells. */
   outline?: number[][];
   cols: number;
@@ -28,12 +30,52 @@ export type PartGrid = {
   cell: number;
 };
 
-export type SurveyedPart = { rings: number[][]; height: number; median: number; cells: number };
+export type SurveyedPart = { rings: number[][]; height: number; median: number; cells: number; tower?: { eave: number; top: number } };
+
+/**
+ * Towers and spires over a church: cells well above most of its roof, close together, at least `minArea` square metres and
+ * no more than a third of the plan. Down a spire the surface drops several metres from a cell to the next, which
+ * anywhere else is a wall: read as roofs they came apart and were lost in the nave.
+ */
+export function towerCells(grid: PartGrid, minArea = 9) {
+  const { heights, inside, cols, rows } = grid;
+  const out = new Uint8Array(cols * rows);
+  const standing: number[] = [];
+  for (let k = 0; k < heights.length; k++) if (inside[k] && heights[k]! > OPEN) standing.push(heights[k]!);
+  if (standing.length < 25) return { towers: out, count: 0 };
+  standing.sort((a, b) => a - b);
+  const body = standing[Math.floor(standing.length * 0.75)]!;
+  const over = Math.max(body * 1.25, body + 6);
+  const high = (k: number) => inside[k] === 1 && heights[k]! > over;
+  const seen = new Uint8Array(cols * rows);
+  let count = 0;
+  for (let start = 0; start < heights.length; start++) {
+    if (seen[start] || !high(start)) continue;
+    const cells = [start];
+    seen[start] = 1;
+    for (let at = 0; at < cells.length; at++) {
+      const k = cells[at]!;
+      const i = k % cols;
+      for (const n of [i < cols - 1 ? k + 1 : -1, i > 0 ? k - 1 : -1, k + cols < heights.length ? k + cols : -1, k - cols]) {
+        if (n < 0 || seen[n] || !high(n)) continue;
+        seen[n] = 1;
+        cells.push(n);
+      }
+    }
+    if (cells.length * grid.cell * grid.cell < minArea || cells.length > standing.length / 3 || count >= 250) continue;
+    count++;
+    for (const k of cells) out[k] = count;
+  }
+  return { towers: out, count };
+}
 
 /** Steps between neighbouring cells larger than this are walls; smaller ones are roof slopes. */
 const STEP = 1.6;
 /** Parts lower than this are courtyards, yards or passages: left open. */
 const OPEN = 2.5;
+
+/** Where a tower's walls end and its roof begins, among its cells from the lowest: the first are the wall's own edge. */
+const TOWER_EAVE = 0.3;
 
 /** The least share of a part's cells that must be the building's own: along an outline, a strip two metres wide. */
 const OWN_SHARE = 0.25;
@@ -44,7 +86,7 @@ const OWN_SHARE = 0.25;
  * strip a metre wide along the outline is the neighbour's wall, seen because map and survey disagree by about as much.
  */
 export function segmentParts(grid: PartGrid, minCells = 12) {
-  const { heights, inside, own, cols, rows } = grid;
+  const { heights, inside, own, towers, cols, rows } = grid;
   const label = new Int32Array(cols * rows).fill(-1);
   const members: number[][] = [];
   const near = (k: number) => {
@@ -59,7 +101,8 @@ export function segmentParts(grid: PartGrid, minCells = 12) {
       const k = cells[at]!;
       for (const n of near(k)) {
         if (n < 0 || !inside[n] || label[n]! >= 0 || !Number.isFinite(heights[n]!)) continue;
-        if (Math.abs(heights[n]! - heights[k]!) > STEP) continue;
+        if ((towers?.[n] ?? 0) !== (towers?.[k] ?? 0)) continue;
+        if (!towers?.[k] && Math.abs(heights[n]! - heights[k]!) > STEP) continue;
         label[n] = members.length;
         cells.push(n);
       }
@@ -71,7 +114,7 @@ export function segmentParts(grid: PartGrid, minCells = 12) {
   for (let pass = 0; pass < 4; pass++) {
     let moved = false;
     for (const [p, cells] of members.entries()) {
-      if (!cells.length || (cells.length >= minCells && mine[p]! >= cells.length * OWN_SHARE)) continue;
+      if (!cells.length || towers?.[cells[0]!] || (cells.length >= minCells && mine[p]! >= cells.length * OWN_SHARE)) continue;
       const touch = new Map<number, number>();
       for (const k of cells) {
         for (const n of near(k)) {
@@ -309,7 +352,8 @@ export function surveyedParts(grid: PartGrid, tolerance = 0.8, minArea = 12): { 
     const values = (deep.length >= 6 ? deep : all).map((k) => grid.heights[k]!).sort((a, b) => a - b);
     const median = values[values.length >> 1]!;
     if (median < OPEN) open += deep.length * area;
-    if (median < OPEN || all.length * area < minArea) continue;
+    const tower = !!grid.towers?.[all[0]!];
+    if (median < OPEN || (all.length * area < minArea && !tower)) continue;
     fine ??= refine(grid, label, outline!, finer);
     // Traced on its own window, two cells wider than the part: along the outline cells take the nearest label.
     let [i0, i1, j0, j1] = [grid.cols, 0, grid.rows, 0];
@@ -332,7 +376,7 @@ export function surveyedParts(grid: PartGrid, tolerance = 0.8, minArea = 12): { 
     if (!rings.length) continue;
     // The largest ring is the outline; the others, inside it, are holes.
     rings.sort((a, b) => Math.abs(signedArea(b)) - Math.abs(signedArea(a)));
-    parts.push({ rings, height: values[Math.floor((values.length - 1) * 0.95)]!, median, cells: all.length });
+    parts.push({ rings, height: values[Math.floor((values.length - 1) * 0.95)]!, median, cells: all.length, ...(tower ? { tower: { eave: values[Math.floor(values.length * TOWER_EAVE)]!, top: values[values.length - 1]! } } : {}) });
   }
   return { parts, open };
 }

@@ -80,7 +80,7 @@ Senza chiavi funziona già tutto ciò che usa fonti libere: la sezione [Chiavi p
 | --- | --- |
 | `npm start` | Server di produzione sulla porta 4173, con la build in `dist/` |
 | `npm run dev` | Sviluppo con Vite e ricarica a caldo (usa anche la porta successiva) |
-| `npm test` | I 218 test, su scene sintetiche di cui si conosce la verità |
+| `npm test` | I 223 test, su scene sintetiche di cui si conosce la verità |
 | `npm run typecheck` | Controllo dei tipi |
 
 Variabili d'ambiente: `PORT` per la porta, `SESTANTE_DATA` per la cartella dei dati (predefinita `data/` nel progetto). Il server ascolta solo su `127.0.0.1`.
@@ -525,7 +525,7 @@ Ogni numero dichiara la sua fonte. La scheda di un edificio dice se l'altezza è
 | --- | --- |
 | Colore del suolo e dei tetti | La lastra stessa, con le ombre incise rimosse per lasciar posto a quelle vere. Dove gli edifici noti devono gettare ombra con quel sole, basta che il suolo sia scuro rispetto a quello al sole: così si riconoscono anche le ombre più larghe dei loro dintorni |
 | Grana del suolo da vicino | Entro 70 m. Su strade, marciapiedi, sentieri e piazze il tipo di fondo viene da OpenStreetMap, o dalle vie vicine dove la mappa tace (vedi [Pavimentazioni](#pavimentazioni)); altrove la classe viene dalla lastra: lastre sul suolo duro, terra, fondo erboso. Il disegno di pietre e fughe è sempre inventato. Sotto i piedi il colore della lastra è ammorbidito, perché un pixel di 30 cm a un metro di distanza è una macchia. Il cursore "Dettaglio ravvicinato del suolo" a zero restituisce la lastra nuda |
-| Facciate, tegole, corsie, marciapiedi | Inventati o presunti, e dichiarati tali. Il genere di facciata segue il tipo di edificio della mappa, corsie e strisce il tipo di strada; aperture, negozi e balconi sono scelti in modo stabile per ogni edificio, senza guardare se lì c'è davvero un negozio. Vedi [Motore WebGPU](#motore-webgpu) |
+| Facciate, tegole, corsie, marciapiedi | Inventati o presunti, e dichiarati tali. Il genere di facciata segue il tipo di edificio della mappa (vedi [Chiese, torri e monumenti](#chiese-torri-e-monumenti)), corsie e strisce il tipo di strada; aperture, negozi e balconi sono scelti in modo stabile per ogni edificio, senza guardare se lì c'è davvero un negozio. Vedi [Motore WebGPU](#motore-webgpu) |
 | Rilievo | Terrarium (SRTM e altri), Copernicus GLO-30 o NASADEM, a scelta nelle impostazioni; lisciato di più dove è costruito, perché entrambi misurano anche i tetti |
 | Edifici | OSM: sagome, cortili, parti, forme del tetto, materiali. Co-registrati sulla lastra |
 | Sole dello scatto | Direzione delle ombre attorno agli edifici più data di acquisizione: ne esce l'istante dello scatto. Se almeno dieci edifici di altezza nota indicano un sole lontano più di 24° da quello della data, la data è messa in dubbio e vale il sole letto dagli edifici |
@@ -791,6 +791,36 @@ Il banco di prova misura la distanza media fra la superficie dei tetti e il rili
 | Manchester, sud | 3,86 m | 3,72 m | 3,52 m | 5,59 (70) | 6,16, 5,14 (88) |
 
 Con lo scheletro il modello si avvicina al rilievo in otto riquadri su undici, ed è pari a Zurigo. Il tetto presunto batte quello piatto in nove su undici. Peggiora a Lione, Presqu'île, e resta peggiore del piatto a Zurigo: lì le altezze sono già sottostimate (a Lione di 5,8 m, vedi le altezze dai piani), e un tetto a falde abbassa la superficie media e allarga l'errore. Va corretta l'altezza, non la forma. Lo stesso vale per le mansarde scritte nella mappa di Lione, che prima si disegnavano piane e ora hanno la loro forma: da 4,75 a 4,96 m, contro 4,36 di un tetto piatto.
+
+### Chiese, torri e monumenti
+
+![La torre del Duomo di Utrecht prima e dopo, e la Buurkerk col tetto rilevato dal laser](docs/screenshots/monumenti.jpg)
+
+*Utrecht. In alto la torre del Duomo prima e dopo: gli stessi dati di OpenStreetMap, letti male e letti bene. In basso la Buurkerk dopo **Edifici e alberi dal laser**: torre e guglia vengono dal rilievo.*
+
+Prima di disegnarli sono stati contati. In 37 centri europei, su 123 edifici di culto OpenStreetMap indica il tipo preciso nell'80% dei casi, l'altezza nel 23%, volumi separati nel 20%, la forma del tetto nel 15%, il materiale del tetto nel 9% e quello dei muri nell'8%.
+
+- **Muri.** Chiese e campanili hanno corsi di pietra o di mattoni, secondo la mappa, e alte finestre ad arco acuto; torri da difesa, porte e castelli muri di pietra senza aperture. Le finestre sono inventate, come tutte le altre. Prima ogni edificio con sedici piani o più diventava di vetro, torri medievali comprese: ora no, se la mappa ne dice il materiale o che è una torre.
+- **Corpi sovrapposti.** La mappa dà alla base della torre di Utrecht l'altezza di tutta la torre, 112 m, e disegnata così copriva l'ottagono, la cuspide e la croce che stanno sopra. Ora una parte finisce dove comincia ciò che regge, se quello arriva alla stessa cima e copre almeno un quinto della pianta. La scheda riporta entrambe le altezze.
+- **Navate.** Quando la mappa disegna a parte solo il campanile, la chiesa resta: prima spariva, e rimaneva la torre sola.
+- **Altezza presunta.** Senza altezza né piani, il corpo di una chiesa si presume dalla pianta: 18,5 m per 1.000 m², con la superficie elevata a 0,3, e un tetto a falde. Nove chiese su dieci stanno fra 0,57 e 1,45 volte quel valore: è una presunzione, e la scheda la dichiara come le altre. Un'ombra sotto la metà o sopra 1,6 volte non è del corpo e non conta: la Pieterskerk di Utrecht risultava alta 4 m, il laser ne dà 15.
+- **Tetti delle guglie.** Cuspidi e cupole ripide prendono colore e materiale dalla mappa, se li dice: dall'alto la ripresa ne vede pochi pixel, stirati lungo i fianchi.
+- **Torri dal laser.** Applicando il rilievo, ciò che si alza ben sopra la navata diventa un corpo a sé, con la sua cima. Prima la pendenza di una guglia passava per una serie di muri, e la torre si perdeva nella navata.
+
+Misurato su 136 chiese e torri in 37 centri, contro lo stesso rilievo aereo (mediane):
+
+| | Prima | Ora |
+| --- | --- | --- |
+| Distanza fra superficie disegnata e laser, senza applicare il rilievo | 5,1 m | 4,2 m |
+| La stessa, dopo aver applicato il rilievo | 2,8 m | 2,8 m |
+| Metri mancanti in cima alle torri (71 edifici), rilievo applicato | 5,5 m | 1,2 m |
+| Torri con la cima entro 3 m, rilievo applicato | 22 | 43 |
+
+Senza rilievo 52 edifici si avvicinano di oltre mezzo metro e 14 se ne allontanano. La legge delle altezze è provata lasciando fuori ogni volta la città da giudicare; il riconoscimento delle torri è stato messo a punto su 23 centri e verificato su altri 14, dove i metri mancanti passano da 8,1 a 1,8. Con il rilievo applicato il confronto è col rilievo stesso: dice quanto bene è disegnato, non quanto è vero.
+
+**Quello che non fa.** Dove né la mappa né il laser mostrano una torre, non ne viene aggiunta una. Metà delle chiese ne ha, ma da 1,6 a 3 volte più alta del corpo e a ovest solo in due casi su tre: sarebbe spesso sbagliata, e sembrerebbe misurata. Un'altezza scritta nella mappa vince sul laser, quindi una chiesa con la sola altezza della navata resta senza campanile.
+
+Le altre tabelle sui tetti e quelle di ombre e parallasse sono precedenti a questa modifica, che nei loro riquadri tocca solo poche chiese, e non sono state rifatte.
 
 ### Inclinazione della ripresa
 
@@ -1123,6 +1153,7 @@ Tecnologie: Node con TypeScript nativo e `node:sqlite` sul server; React 19, Map
 - La grana del suolo da vicino è una sola per tipo di fondo: l'asfalto di Roma e quello di Amsterdam sono uguali, e i cubetti hanno ovunque la stessa misura.
 - Non esistono interni: gli edifici si vedono da fuori e si sale sui tetti, non si entra.
 - Le facciate sono procedurali, non fotografate. Il satellite vede solo i tetti. La foto proiettata le copre solo vicino al punto di scatto e non calcola chi nasconde cosa: persone e auto finiscono stese a terra, e l'allineamento va ritoccato a mano.
+- Chiese e torri senza dati nella mappa e senza rilievo laser hanno un corpo presunto dalla pianta e nessun campanile, anche dove c'è.
 - Automobili e persone restano dipinte nella lastra.
 - Il suolo oltre il riquadro è un mosaico a bassa risoluzione, senza edifici.
 - Dove SRTM ha già registrato una struttura massiccia, come le piramidi di Giza, il rilievo e l'edificio mappato si sovrappongono.

@@ -216,9 +216,14 @@ export function volumeOfBuilding(building: Building, buildings: Building[], erro
 /** Everything standing in the box, source by source. Sources are independent of each other, so their intervals add in quadrature. */
 export function cubature(buildings: Building[], masses: Building[], errors: Record<string, HeightError>) {
   const groups = new Map<string, BuildingVolume["own"][]>();
+  const byId = new Map(buildings.map((building) => [building.id, building]));
   for (const building of [...buildings, ...masses]) {
     if (building.hidden) continue;
-    const { own } = volumeOfBuilding({ ...building, isPart: false }, [], errors);
+    // A tower inside a nave that is drawn whole counts from the nave's roof up; once the survey has cut the nave, not at all.
+    const around = building.standsIn ? byId.get(building.standsIn) : undefined;
+    if (around && (around.hidden || around.height >= building.height)) continue;
+    const minHeight = Math.max(building.minHeight, around?.height ?? 0);
+    const { own } = volumeOfBuilding({ ...building, minHeight, isPart: false }, [], errors);
     groups.set(building.source, [...(groups.get(building.source) ?? []), own]);
   }
   const rows = [...groups].map(([source, items]) => {

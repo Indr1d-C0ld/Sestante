@@ -240,6 +240,58 @@ export function facade(view: GpuView, source: THREE.Material) {
       c.assign(mix(c, vec3(0.24, 0.13, 0.08), smoothstep(0.6, 0.85, streak).mul(0.35)));
       rough.assign(0.5);
       metal.assign(0.25);
+    }).ElseIf(style.greaterThan(4.5), () => {
+      // 5 and 6: churches and belfries, in stone or in brick: one tall pointed window to a bay, its reveal as deep as the wall.
+      const brick = style.greaterThan(5.5).toVar();
+      const cw = select(brick, float(0.25), float(1.1));
+      const ch = select(brick, float(0.075), float(0.55));
+      const row = floor(aM.y.div(ch)).toVar();
+      const s = vec2(fract(aM.x.div(cw).add(row.mul(0.5))).mul(cw), fract(aM.y.div(ch)).mul(ch)).toVar();
+      const block = hash21(vec2(floor(aM.x.div(cw).add(row.mul(0.5))), row)).toVar();
+      const mortar = select(brick, float(0.009), float(0.02)).toVar();
+      const crisp = float(1).sub(smoothstep(mortar, mortar.mul(4), px)).toVar();
+      const joint = float(1).sub(smoothstep(mortar.mul(0.4), mortar.mul(1.4), min(min(s.x, cw.sub(s.x)), min(s.y, ch.sub(s.y))))).mul(crisp).toVar();
+      c.assign(wall.mul(grain.mul(0.36).add(0.72)).mul(mix(float(1), block.mul(0.26).add(0.85), crisp)).mul(fine.mul(0.18).add(0.9)));
+      c.assign(mix(c, select(brick, vec3(0.42, 0.38, 0.33), c.mul(0.5)), joint.mul(0.7)));
+      const bay = seed.add(4.8).toVar();
+      const hw = min(float(0.85), floorH.mul(0.085)).toVar();
+      const id: Any = floor(vec2(aM.x.div(bay), aM.y.div(floorH))).toVar();
+      const p: Any = vec2(fract(aM.x.div(bay)).sub(0.5).mul(bay), fract(aM.y.div(floorH)).mul(floorH).sub(floorH.mul(0.3))).toVar();
+      const spring = floorH.mul(0.52).sub(hw.mul(1.7)).toVar();
+      // Two arcs, each struck from the other side's springing; positive inside.
+      const inWin = (k: Any, r: Any) => min(k.y, select(k.y.lessThan(spring), r.sub(abs(k.x)), r.mul(2).sub(length(vec2(abs(k.x).add(r), k.y.sub(spring))))));
+      const above = step(0, aM.y).toVar();
+      const stone = mix(wall, vec3(0.62, 0.58, 0.5), 0.6).toVar();
+      c.assign(mix(c, stone.mul(fine.mul(0.15).add(0.85)), edge(inWin(p.add(vec2(0, 0.22)), hw.add(0.22))).mul(above)));
+      const hole = edge(inWin(p, hw)).mul(above).toVar();
+      If(hole.greaterThan(0.003), () => {
+        const D = near.mul(0.5).add(0.01).toVar();
+        const t: Any = float(0).toVar();
+        const step1 = D.div(Vn).div(8).toVar();
+        const met: Any = float(0).toVar();
+        TSL.Loop(8, () => {
+          If(met.lessThan(0.5), () => {
+            t.addAssign(step1);
+            If(inWin(p.add(Vt.mul(t)), hw).lessThan(0), () => {
+              met.assign(1);
+              t.subAssign(step1.mul(0.5));
+            });
+          });
+        });
+        const k: Any = p.add(Vt.mul(t)).toVar();
+        const lead = max(edge(float(0.055).sub(abs(k.x))), edge(float(0.035).sub(abs(fract(k.y.div(1.1)).sub(0.5)).mul(1.1)))).toVar();
+        const r = hash21(floor(vec2(k.x.add(hw).div(0.22), k.y.div(0.3))).add(id.mul(7))).toVar();
+        const lit = step(0.7, hash21(id.add(seed.mul(9)))).mul(night);
+        const tint = mix(vec3(0.035, 0.05, 0.075), mix(vec3(0.08, 0.03, 0.03), vec3(0.075, 0.065, 0.03), step(0.5, fract(r.mul(7)))), step(0.6, r));
+        const glass = met.oneMinus().mul(lead.oneMinus()).toVar();
+        const R: Any = reflect(V, N).toVar();
+        const F = pow(float(1).sub(Vn), 5).mul(0.94).add(0.05);
+        c.assign(mix(c, mix(stone.mul(0.55), mix(tint, stone.mul(0.7), lead), met.oneMinus()), hole));
+        glow.assign(view.sky.sample(normalize(vec3(R.x, max(R.y, 0.02), R.z))).mul(F).add(tint.mul(lit).mul(9)).mul(glass).mul(hole));
+        rough.assign(mix(rough, float(0.22), glass.mul(hole)));
+        const out = clamp(inWin(p.add(Vt.mul(t)).add(St.mul(t.mul(Vn))), hw).mul(5).add(0.5), 0, 1);
+        open.assign(mix(open, out, hole));
+      });
     }).Else(() => {
       // 3 and 4: stone in courses, with sunk joints; 3 opens in arches as deep as the piers.
       const ashlar = style.lessThan(3.5).toVar();
