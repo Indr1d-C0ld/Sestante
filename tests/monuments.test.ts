@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { belfry, COVERED, monumentOf, partsCover, stackedAt, worshipBody, worshipShadow } from "../src/core/monuments.ts";
+import { belfry, COVERED, heightBelongsTo, monumentOf, partsCover, stackedAt, worshipBody, worshipShadow } from "../src/core/monuments.ts";
 import { surveyedParts, towerCells } from "../src/core/lidarParts.ts";
 
 const square = (x: number, z: number, side: number) => [x, z, x + side, z, x + side, z + side, x, z + side];
@@ -64,4 +64,11 @@ test("una guglia nel laser resta intera, staccata dalla navata, con la sua cima"
   assert.ok(tower!.cells >= 75 && tower!.cells <= 81, `${tower!.cells}`);
   // Una navata senza torre non ne riceve una.
   assert.equal(towerCells({ ...grid, heights: heights.map((h) => Math.min(h, 19)) }).count, 0);
+});
+
+test("l'unica altezza di una chiesa va al corpo a cui somiglia", () => {
+  // Angers: 75 m sulla mappa sono le guglie. Nizza: 11 m sono la navata.
+  assert.equal(heightBelongsTo(75, 36, 73.8), "torre");
+  assert.equal(heightBelongsTo(11, 12, 26.4), "navata");
+  assert.equal(heightBelongsTo(50, 20, 80), null);
 });

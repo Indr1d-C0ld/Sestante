@@ -80,7 +80,7 @@ Senza chiavi funziona già tutto ciò che usa fonti libere: la sezione [Chiavi p
 | --- | --- |
 | `npm start` | Server di produzione sulla porta 4173, con la build in `dist/` |
 | `npm run dev` | Sviluppo con Vite e ricarica a caldo (usa anche la porta successiva) |
-| `npm test` | I 224 test, su scene sintetiche di cui si conosce la verità |
+| `npm test` | I 226 test, su scene sintetiche di cui si conosce la verità |
 | `npm run typecheck` | Controllo dei tipi |
 
 Variabili d'ambiente: `PORT` per la porta, `SESTANTE_DATA` per la cartella dei dati (predefinita `data/` nel progetto). Il server ascolta solo su `127.0.0.1`.
@@ -530,7 +530,7 @@ Ogni numero dichiara la sua fonte. La scheda di un edificio dice se l'altezza è
 | Edifici | OSM: sagome, cortili, parti, forme del tetto, materiali. Co-registrati sulla lastra |
 | Sole dello scatto | Direzione delle ombre attorno agli edifici più data di acquisizione: ne esce l'istante dello scatto. Se almeno dieci edifici di altezza nota indicano un sole lontano più di 24° da quello della data, la data è messa in dubbio e vale il sole letto dagli edifici |
 | Vegetazione e ombre su lastre con dominante | Il verde in eccesso di strade e tetti mappati è la dominante della lastra e viene tolto prima di classificare. Sull'asfalto mappato decide la sua soglia, se sole e ombra formano due popolazioni; altrimenti la lastra è segnalata come "a ombre deboli" |
-| Altezze mancanti | Lunghezza dell'ombra × tangente del sole, tarata sugli edifici di altezza nota. Un'ombra fermata dal palazzo di fronte dà solo un'altezza minima, al massimo di 18 m, indicata come tale nella scheda dell'edificio. Con tutte le riprese lette: mediana pesata fra più date, con margine d'errore. Con almeno quattro riprese satellitari, il confronto fra loro misura quasi tutti i tetti insieme (vedi [Ombre e parallasse](#ombre-e-parallasse)). Un'altezza scritta sulla mappa non viene mai sovrascritta |
+| Altezze mancanti | Lunghezza dell'ombra × tangente del sole, tarata sugli edifici di altezza nota. Un'ombra fermata dal palazzo di fronte dà solo un'altezza minima, al massimo di 18 m, indicata come tale nella scheda dell'edificio. Con tutte le riprese lette: mediana pesata fra più date, con margine d'errore. Con almeno quattro riprese satellitari, il confronto fra loro misura quasi tutti i tetti insieme (vedi [Ombre e parallasse](#ombre-e-parallasse)). Un'altezza scritta sulla mappa non viene mai sovrascritta; solo nelle chiese col contorno unico il laser può assegnarla alla torre e misurare la navata |
 | Alberi, quali tenere | Una chioma sotto i 2 m di raggio è tenuta solo se la rete FLAIR vi vede un albero o se la mappa ne mette uno. Il rilievo laser ha mostrato che più della metà degli alberi letti dalla ripresa stava su prati, siepi od ombre, e due su tre di quelli piccoli: togliendoli gli alberi calano del 18–55% secondo il riquadro, la copertura delle chiome vere cambia di non più di tre punti, e la quota di alberi su qualcosa più alto di 3 m sale (Amsterdam dal 46 al 67%, Parigi dal 44 al 49%, Londra dal 49 al 52%, Zurigo dal 34 al 43%). Il banco di prova riporta questa quota |
 | Alberi, altezza | Dove c'è un rilievo laser, il pulsante **Edifici e alberi dal laser** dà a ogni albero il punto più alto che il laser vede sotto la parte interna della sua chioma, lontano dagli edifici. Un albero letto dalla ripresa dove il laser non vede nulla sopra i 3 m viene tolto; gli alberi della mappa restano. Su sei riquadri ne sono stati tolti da 0 a 417, e l'altezza mediana è passata per esempio da 7,7 a 10,8 m a Zurigo. Senza rilievo l'altezza viene dalla carta mondiale delle chiome (vedi [Alberi](#alberi)); quella letta dalla ripresa, che ha correlazione da 0 a 0,4 col laser, resta scritta nella scheda per confronto. Il rilievo ha una data sua: un albero piantato o tagliato dopo non torna |
 | Suolo sotto le chiome | Dall'alto si vede solo la chioma. Dove ora sta un albero 3D, il suolo sotto è ricostruito dai dintorni come le ombre tolte: prato, vialetto o asfalto, secondo ciò che lo circonda. La prima nota dell'indagine dice quanti metri quadrati sono ricostruiti; è un'ipotesi, non un'osservazione |
@@ -806,6 +806,11 @@ Prima di disegnarli sono stati contati. In 37 centri europei, su 123 edifici di 
 - **Altezza presunta.** Senza altezza né piani, il corpo di una chiesa si presume dalla pianta: 18,5 m per 1.000 m², con la superficie elevata a 0,3, e un tetto a falde. Nove chiese su dieci stanno fra 0,57 e 1,45 volte quel valore: è una presunzione, e la scheda la dichiara come le altre. Un'ombra sotto la metà o sopra 1,6 volte non è del corpo e non conta: la Pieterskerk di Utrecht risultava alta 4 m, il laser ne dà 15.
 - **Tetti delle guglie.** Cuspidi e cupole ripide prendono colore e materiale dalla mappa, se li dice: dall'alto la ripresa ne vede pochi pixel, stirati lungo i fianchi.
 - **Torri dal laser.** Applicando il rilievo, ciò che si alza ben sopra la navata diventa un corpo a sé, con la sua cima. Prima la pendenza di una guglia passava per una serie di muri, e la torre si perdeva nella navata.
+- **Un'altezza sola per navata e torre.** Quando la mappa disegna la chiesa con un solo contorno e una sola altezza, il laser dice di quale corpo è: quello che le somiglia di più, entro un quarto. Se è la navata, la chiesa resta com'è e si aggiunge il campanile. Se è la torre, la chiesa si divide secondo il rilievo: la cattedrale di Angers, 75 m sulla mappa, era un blocco alto quanto le sue guglie, e la navata ne misura 37. Se non somiglia a nessuno dei due, non cambia nulla. Non conta come campanile una torre che la mappa disegna già a parte, né il palazzo accanto che sporge nel contorno.
+
+  ![La cattedrale di Angers prima e dopo](docs/screenshots/angers.jpg)
+
+  *Angers prima e dopo aver applicato il rilievo. Fino alla 2.9.1 la cattedrale restava il blocco di sinistra anche dopo. Con il rilievo la distanza fra superficie disegnata e laser passa da 34,4 a 2,8 m. Nei 39 centri di prova la regola cambia due chiese: questa e una a Nizza, che ritrova il campanile.*
 
 Misurato su 136 chiese e torri in 37 centri, contro lo stesso rilievo aereo (mediane):
 
@@ -813,12 +818,12 @@ Misurato su 136 chiese e torri in 37 centri, contro lo stesso rilievo aereo (med
 | --- | --- | --- |
 | Distanza fra superficie disegnata e laser, senza applicare il rilievo | 5,1 m | 4,2 m |
 | La stessa, dopo aver applicato il rilievo | 2,8 m | 2,8 m |
-| Metri mancanti in cima alle torri (71 edifici), rilievo applicato | 5,5 m | 1,2 m |
+| Metri mancanti in cima alle torri (71 edifici), rilievo applicato | 5,5 m | 1,4 m |
 | Torri con la cima entro 3 m, rilievo applicato | 22 | 43 |
 
 Senza rilievo 52 edifici si avvicinano di oltre mezzo metro e 14 se ne allontanano. La legge delle altezze è provata lasciando fuori ogni volta la città da giudicare; il riconoscimento delle torri è stato messo a punto su 23 centri e verificato su altri 14, dove i metri mancanti passano da 8,1 a 1,8. Con il rilievo applicato il confronto è col rilievo stesso: dice quanto bene è disegnato, non quanto è vero.
 
-**Quello che non fa.** Dove né la mappa né il laser mostrano una torre, non ne viene aggiunta una. Metà delle chiese ne ha, ma da 1,6 a 3 volte più alta del corpo e a ovest solo in due casi su tre: sarebbe spesso sbagliata, e sembrerebbe misurata. Un'altezza scritta nella mappa vince sul laser, quindi una chiesa con la sola altezza della navata resta senza campanile.
+**Quello che non fa.** Dove né la mappa né il laser mostrano una torre, non ne viene aggiunta una. Metà delle chiese ne ha, ma da 1,6 a 3 volte più alta del corpo e a ovest solo in due casi su tre: sarebbe spesso sbagliata, e sembrerebbe misurata. Le parti di chiesa che la mappa disegna una per una, ciascuna con la sua altezza, restano come sono.
 
 Le altre tabelle sui tetti e quelle di ombre e parallasse sono precedenti a questa modifica, che nei loro riquadri tocca solo poche chiese, e non sono state rifatte.
 

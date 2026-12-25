@@ -71,6 +71,17 @@ export const WORSHIP_SLOPE = 0.8;
  */
 export const worshipShadow = (height: number, area: number) => height >= worshipBody(area) * 0.5 && height <= worshipBody(area) * 1.6;
 
+/**
+ * Which body of a church the one height its map gives belongs to, when the laser sees a nave and a tower: the nearer in
+ * proportion, within a quarter. Neither, and one of the two has changed or is wrong: nothing is told apart.
+ */
+export function heightBelongsTo(mapped: number, nave: number, tower: number): "navata" | "torre" | null {
+  const off = (seen: number) => Math.abs(Math.log(mapped / seen));
+  const [near, far] = [off(nave), off(tower)];
+  if (Math.min(near, far) > Math.log(1.25)) return null;
+  return near <= far ? "navata" : "torre";
+}
+
 type Body = { rings: number[][]; area: number; tagHeight: number | null; minHeight: number };
 
 const middle = (ring: number[]) => {

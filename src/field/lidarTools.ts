@@ -4,7 +4,7 @@ import { castShadows, fitSunAltitude, maskScore, resampleMask, type SurfaceGrid 
 import { leanFromSurface, type Lean } from "../vision/lean.ts";
 import { distanceToRings, insideRings, nearRectangle, roofSurfaceAt, smoothRoof, STEEP_REACH, steepShape, steepShare } from "../core/roofs.ts";
 import { familyId, SURVEY_PART, surveyedParts, towerCells } from "../core/lidarParts.ts";
-import { monumentOf } from "../core/monuments.ts";
+import { heightBelongsTo, monumentOf } from "../core/monuments.ts";
 import { skeletonDepth } from "../core/skeleton.ts";
 
 const median = (values: number[]) => {
@@ -122,7 +122,7 @@ export async function applyLidar(engine: Engine, offer: LidarOffer): Promise<Lid
     if (roof.cells * 2 < row.cells) roof.sound = false;
     // An outline holding bodies of different heights, or a courtyard, gives way to the parts the survey sees. So does one
     // whose roof would pass for sound with a one-storey shop under it, raised to the eave of the rest.
-    const parts = !given && roof.cells >= 12 && !b.isPart && (!roof.sound || hasLowBody(survey, b, cells, roof.eave) || monumentOf(b.tags) === "culto") ? splitByParts(b, survey, roof.sound ? roof.eave : Infinity) : [];
+    const parts = !given && roof.cells >= 12 && !b.isPart && (!roof.sound || hasLowBody(survey, b, cells, roof.eave) || monumentOf(b.tags) === "culto") ? splitByParts(b, survey, roof.sound ? roof.eave : Infinity).parts : [];
     // Else the mismatch is mostly the wall next door, along the edge: the roof is read again from the cells further in.
     if (!roof.sound && !parts.length) {
       const inner = readRoof(survey, ownCells(survey, b.rings, cells));
@@ -133,7 +133,19 @@ export async function applyLidar(engine: Engine, offer: LidarOffer): Promise<Lid
     seen++;
     differences.set(b.source, [...(differences.get(b.source) ?? []), b.height - roof.height]);
     tallest.push({ name: b.tags.name ?? "edificio", measured: roof.height, mapped: b.height, source: b.source });
-    if (given) continue;
+    if (given) {
+      // One height for a nave and its tower: it is kept by the body it belongs to, and the survey gives the other.
+      const alone = b.source === "OSM height" && !b.isPart && monumentOf(b.tags) === "culto";
+      const { whose, bodies } = alone && roof.cells >= 12 ? besideMapped(b, survey, engine.data.buildings.filter((part) => part.standsIn === b.id)) : { whose: null, bodies: [] };
+      if (!whose) continue;
+      changed++;
+      added.push(...bodies);
+      if (whose === "torre") {
+        b.hidden = true;
+        b.splitBySurvey = true;
+      }
+      continue;
+    }
     changed++;
     const base = b.top - b.height;
     b.source = "LiDAR";
@@ -294,7 +306,8 @@ function hasLowBody(survey: Survey, b: Building, cells: number[], eave: number) 
  * building of its own (a part, as OpenStreetMap's building:part), with the parent's colour and tags, its own height, and
  * the surveyed roof when its roof is coherent, else a flat top at its median height.
  */
-function splitByParts(b: Building, survey: Survey, eave: number): Building[] {
+function splitByParts(b: Building, survey: Survey, eave: number): { parts: Building[]; towers: Building[] } {
+  const none = { parts: [], towers: [] };
   const patch = roofPatch(survey, b.rings[0]!);
   const inside = new Uint8Array(patch.cols * patch.rows);
   for (let j = 0; j < patch.rows; j++) {
@@ -308,11 +321,11 @@ function splitByParts(b: Building, survey: Survey, eave: number): Building[] {
   const grid = { heights: patch.heights, inside, own, outline: b.rings, cols: patch.cols, rows: patch.rows, x0: patch.x0 - patch.cell / 2, z0: patch.z0 - patch.cell / 2, cell: patch.cell };
   const { towers, count } = monumentOf(b.tags) === "culto" ? towerCells(grid) : { towers: undefined, count: 0 };
   const { parts, open } = surveyedParts({ ...grid, towers: count ? towers : undefined });
-  if (!parts.length || (parts.length < 2 && open < 12)) return [];
-  if (!count && Number.isFinite(eave) && open < 12 && !parts.some((part) => isLow(part.median, eave))) return [];
+  if (!parts.length || (parts.length < 2 && open < 12)) return none;
+  if (!count && Number.isFinite(eave) && open < 12 && !parts.some((part) => isLow(part.median, eave))) return none;
   const ground0 = b.top - b.height;
   const smooth = smoothRoof(patch);
-  return parts.map((part, index) => {
+  const bodies = parts.map((part, index) => {
     const coherent = part.height - part.median <= 5;
     const area = part.cells * patch.cell * patch.cell;
     const height = part.tower?.top ?? (coherent ? part.height : part.median);
@@ -338,6 +351,48 @@ function splitByParts(b: Building, survey: Survey, eave: number): Building[] {
       skeleton: undefined,
     } satisfies Building;
   });
+  return { parts: bodies, towers: bodies.filter((_, index) => parts[index]!.tower) };
+}
+
+/**
+ * What the survey adds to a church the map draws as one outline with one height. If that is the nave's, the towers, which
+ * stand in it as it is; if it is the tower's, which raised the whole church to its spires, every body as surveyed. Not
+ * the towers `drawn` on the map as parts of their own, nor the house next door reaching into the outline.
+ */
+function besideMapped(b: Building, survey: Survey, drawn: Building[]): { whose: "navata" | "torre" | null; bodies: Building[] } {
+  const { parts, towers: seen } = splitByParts(b, survey, Infinity);
+  const nave = parts.filter((part) => !seen.includes(part)).sort((x, y) => y.area - x.area)[0];
+  const towers = nave ? seen.filter((part) => !drawn.some((other) => other.area >= part.area / 2 && overlaps(other, part, survey)) && !reachesOut(part, nave.height, b, survey)) : [];
+  if (!nave || !towers.length) return { whose: null, bodies: [] };
+  const whose = heightBelongsTo(b.height, nave.height, Math.max(...towers.map((part) => part.height)));
+  return { whose, bodies: whose === "navata" ? towers.map((part) => ({ ...part, standsIn: b.id })) : whose ? parts : [] };
+}
+
+/** Whether two outlines share a cell of the survey. */
+function overlaps(a: Building, b: Building, survey: Survey) {
+  const mine = new Set(cellsInside(survey, a.rings));
+  return cellsInside(survey, b.rings).some((k) => mine.has(k));
+}
+
+/** Whether what rises above the nave goes on outside the church for more than it covers inside: then it is a neighbour. */
+function reachesOut(tower: Building, nave: number, church: Building, survey: Survey) {
+  const inside = new Set(cellsInside(survey, church.rings));
+  const queue = cellsInside(survey, tower.rings);
+  const most = queue.length;
+  const over = (nave + tower.height - tower.roofHeight) / 2;
+  const seen = new Set(queue);
+  let out = 0;
+  for (let at = 0; at < queue.length && out <= most; at++) {
+    const k = queue[at]!;
+    const i = k % survey.cols;
+    for (const n of [i < survey.cols - 1 ? k + 1 : -1, i > 0 ? k - 1 : -1, k + survey.cols < survey.cols * survey.rows ? k + survey.cols : -1, k - survey.cols]) {
+      if (n < 0 || seen.has(n) || inside.has(n) || !(riseOf(survey, n) > over)) continue;
+      seen.add(n);
+      queue.push(n);
+      out++;
+    }
+  }
+  return out > most;
 }
 
 /** Every visible building with what the survey saw inside its outline, and the cells it covers. */

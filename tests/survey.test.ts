@@ -264,3 +264,40 @@ test("una mappa tutta fuori posto si riconosce dai muri, una a posto si lascia d
   assert.equal(mapOffset(survey, mapped(0, 0).map((b, n) => ({ ...b, rings: [b.rings[0]!.map((v, i) => v + (i % 2 ? (n % 3) - 1 : ((n >> 1) % 3) - 1))] }))), null);
   assert.equal(mapOffset(survey, mapped(1.6, -1.2).slice(0, 6)), null);
 });
+
+test("una chiesa con un'altezza sola sulla mappa tiene la navata e ha il campanile", async () => {
+  const church = (x: number, z: number) => (x < -20 || x > 20 || z < -8 || z > 8 ? 0 : x < -13 && Math.abs(z) < 3.5 ? 40 : 15);
+  const mapped = (height: number, extra: Partial<Building> = {}) =>
+    measured(church, [{ id: "chiesa", ring: box(-20, -8, 20, 8), extra: { tags: { building: "church" }, height, top: GROUND + height, source: "OSM height", ...extra } }]);
+
+  const nave = await mapped(14);
+  assert.ok(!nave.of("chiesa").hidden);
+  assert.equal(nave.of("chiesa").height, 14, "l'altezza della mappa resta alla navata");
+  const [tower, ...others] = nave.all.filter((b) => b.isPart);
+  assert.equal(others.length, 0);
+  assert.equal(tower!.height, 40);
+  assert.equal(tower!.standsIn, "chiesa");
+
+  // The spire's height, written on the whole church, had raised the nave to it.
+  const spire = await mapped(41);
+  assert.ok(spire.of("chiesa").hidden);
+  assert.deepEqual(spire.all.filter((b) => b.isPart).map((b) => b.height).sort((a, b) => a - b), [15, 40]);
+
+  // Little turrets mapped apart do not stand for the tower; the tower itself, mapped apart, does.
+  const withPart = (ring: number[], area: number) => measured(church, [
+    { id: "chiesa", ring: box(-20, -8, 20, 8), extra: { tags: { building: "church" }, height: 14, top: GROUND + 14, source: "OSM height" } },
+    { id: "parte", ring, extra: { isPart: true, standsIn: "chiesa", area, source: "OSM height" } },
+  ]);
+  assert.equal((await withPart(box(10, 2, 12, 4), 4)).all.length, 3);
+  assert.equal((await withPart(box(-20, -3.5, -13, 3.5), 49)).all.length, 2);
+
+  // The block next door, a couple of metres inside the outline, is not a belfry.
+  const beside = await measured((x, z) => (x > -40 && x < -17 && Math.abs(z) < 8 ? 24 : x >= -17 && x < 20 && Math.abs(z) < 8 ? 9 : 0), [{ id: "chiesa", ring: box(-20, -8, 20, 8), extra: { tags: { building: "church" }, height: 8, top: GROUND + 8, source: "OSM height" } }]);
+  assert.equal(beside.all.length, 1);
+
+  // Neither body, a height set by hand, or an office block: the map stays as it is.
+  for (const other of [await mapped(25), await mapped(14, { source: "ripresa" }), await mapped(14, { tags: { building: "office" } })]) {
+    assert.equal(other.all.length, 1);
+    assert.ok(!other.of("chiesa").hidden);
+  }
+});
