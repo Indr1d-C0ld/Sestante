@@ -948,7 +948,7 @@ La regola è stata bloccata prima di scaricare i dati e provata su sedici centri
 | Besançon | 1,7 m | 2,2 m | 1,7 m |
 | Caen | 2,1 m | 4,3 m | rifiutato |
 | Le Havre | 2,6 m | 5,7 m | 2,8 m |
-| Clermont-Ferrand | **2,1 m** | 1,9 m | 2,1 m |
+| Clermont-Ferrand | **2,0 m** | 1,9 m | 2,1 m |
 | Mulhouse | **2,9 m** | 2,5 m | rifiutato |
 | Perpignan | **3,5 m** | 1,5 m | 3,3 m |
 
