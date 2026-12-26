@@ -6,7 +6,7 @@ import { fillRing, leafOff, type AnalysisInput, type AnalysisResult, type Footpr
 import { checkTrees, type CanopyCheck, type CanopyMap } from "../vision/canopy.ts";
 import type { WorkerReply } from "../vision/worker.ts";
 import { COVERED, monumentOf, partsCover, stackedAt, WORSHIP_RIDGE, WORSHIP_SLOPE, worshipBody, worshipShadow } from "../core/monuments.ts";
-import { contacts, fromNeighbours, settle, TO_MID_ROOF, type Known } from "../core/neighbours.ts";
+import { behind, contacts, fromNeighbours, inCourtyard, isPublicWay, settle, TO_MID_ROOF, type Known } from "../core/neighbours.ts";
 import { aboveLevels, STOREY_MIN, storeyHeight } from "../core/storeys.ts";
 import { nearRectangle, presumedRise, presumePitched, steepShape, type RoofGrid } from "../core/roofs.ts";
 import { straightSkeleton, type Skeleton } from "../core/skeleton.ts";
@@ -57,6 +57,8 @@ export type Building = {
   guess?: number;
   /** Share of the outline with another building right beside it. */
   contact?: number;
+  /** Shut in by other buildings, with no street in sight. */
+  yard?: boolean;
   roofHeight: number;
   roofTone: [number, number, number];
   isPart: boolean;
@@ -907,6 +909,10 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
   const whole = pending.filter((item) => !item.isPart);
   const beside = contacts(whole.map((item) => item.rings));
   const plans = new Map(whole.map((item, i) => [item.id, { ...centroid(item.rings[0]!), area: item.area, contact: beside[i]! }]));
+  const ways = highways.filter((way) => isPublicWay(way.tags));
+  // Without a single street the map says nothing of who looks onto one.
+  const yards = ways.length ? inCourtyard(whole.map((item) => item.rings), ways) : [];
+  const yard = new Map(whole.map((item, i) => [item.id, yards[i] ?? false]));
   const known: Known[] = whole.flatMap((item) => {
     const read = believed(item);
     const mapped = item.tagHeight ?? item.levelHeight;
@@ -952,7 +958,7 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
         guess = Math.max(2, height - TO_MID_ROOF);
         const said = fromNeighbours(plans.get(item.id)!, known);
         toMidRoof = said != null;
-        if (toMidRoof) height = settle(guess, said);
+        if (toMidRoof) height = behind(settle(guess, said), yard.get(item.id));
       }
       // A guess may not go below what the shadow proves, even when the shadow could not be measured whole.
       if (!toMidRoof && read?.atLeast != null && read.atLeast > height) height = read.atLeast;
@@ -1027,6 +1033,7 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
       confidence,
       guess,
       contact: plans.get(item.id)?.contact,
+      yard: yard.get(item.id),
       roofShape: roofShape || "flat",
       roofFrom,
       roofHeight,

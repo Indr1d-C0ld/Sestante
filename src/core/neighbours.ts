@@ -45,22 +45,31 @@ export function fromNeighbours(plan: Plan, known: Known[]) {
 /** Half way, by ratio, between the usual guess and the neighbours' word: either alone goes further wrong in some cities. */
 export const settle = (guess: number, near: number | null) => (near == null ? guess : Math.sqrt(guess * near));
 
+/** A body in the courtyard, by ratio to what its neighbours, plan and contact would give it. */
+const INNER = 0.6;
+
+/** What a guessed height becomes when the building stands in a courtyard. A shed already lower than the floor stays as it is. */
+export const behind = (h: number, yard: boolean | undefined) => (yard ? Math.max(Math.min(h, LOWEST), h * INNER) : h);
+
 const STEP = 0.5;
 const BESIDE = 1.2;
 const BIN = 24;
 
-/** Share of each outline with another building right beside it. Rings in metres, the outer one first. */
-export function contacts(plans: number[][][]) {
-  const boxes = plans.map(([outer = []]) => {
-    const box = [Infinity, Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < outer.length; i += 2) {
-      box[0] = Math.min(box[0]!, outer[i]!);
-      box[1] = Math.min(box[1]!, outer[i + 1]!);
-      box[2] = Math.max(box[2]!, outer[i]!);
-      box[3] = Math.max(box[3]!, outer[i + 1]!);
-    }
-    return box as [number, number, number, number];
-  });
+type Box = [number, number, number, number];
+
+const boxOf = (points: number[], margin = 0): Box => {
+  const box: Box = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < points.length; i += 2) {
+    box[0] = Math.min(box[0], points[i]! - margin);
+    box[1] = Math.min(box[1], points[i + 1]! - margin);
+    box[2] = Math.max(box[2], points[i]! + margin);
+    box[3] = Math.max(box[3], points[i + 1]! + margin);
+  }
+  return box;
+};
+
+/** Things by the squares their boxes touch, so that a point asks only what is near it. */
+function binned(boxes: Box[]) {
   const bins = new Map<string, number[]>();
   for (const [k, box] of boxes.entries()) {
     if (!Number.isFinite(box[0])) continue;
@@ -72,39 +81,109 @@ export function contacts(plans: number[][][]) {
         else bins.set(key, [k]);
       }
   }
-  const covered = (x: number, z: number, own: number) =>
-    (bins.get(`${Math.floor(x / BIN)},${Math.floor(z / BIN)}`) ?? []).some((k) => {
+  return (x: number, z: number) => bins.get(`${Math.floor(x / BIN)},${Math.floor(z / BIN)}`) ?? [];
+}
+
+function coveredBy(plans: number[][][]) {
+  const boxes = plans.map(([outer = []]) => boxOf(outer));
+  const near = binned(boxes);
+  return (x: number, z: number, own: number) =>
+    near(x, z).some((k) => {
       if (k === own) return false;
       const box = boxes[k]!;
       if (x < box[0] || z < box[1] || x > box[2] || z > box[3]) return false;
       const [outer, ...holes] = plans[k]!;
       return pointInRing(x, z, outer!) && !holes.some((hole) => pointInRing(x, z, hole));
     });
-  return plans.map(([outer = []], own) => {
-    const n = outer.length / 2;
-    let twice = 0;
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      twice += outer[i * 2]! * outer[j * 2 + 1]! - outer[j * 2]! * outer[i * 2 + 1]!;
+}
+
+/** Points along an outline, with the direction that leads away from the building. */
+function* along(outer: number[], step: number) {
+  const n = outer.length / 2;
+  let twice = 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    twice += outer[i * 2]! * outer[j * 2 + 1]! - outer[j * 2]! * outer[i * 2 + 1]!;
+  }
+  const out = twice > 0 ? 1 : -1;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const ax = outer[i * 2]!;
+    const az = outer[i * 2 + 1]!;
+    const ux = outer[j * 2]! - ax;
+    const uz = outer[j * 2 + 1]! - az;
+    const length = Math.hypot(ux, uz);
+    if (length < 1e-6) continue;
+    const count = Math.max(1, Math.floor(length / step));
+    for (let s = 0; s < count; s++) {
+      const t = (s + 0.5) / count;
+      yield { x: ax + ux * t, z: az + uz * t, dx: (uz / length) * out, dz: (-ux / length) * out };
     }
-    const side = twice > 0 ? BESIDE : -BESIDE;
+  }
+}
+
+/** Share of each outline with another building right beside it. Rings in metres, the outer one first. */
+export function contacts(plans: number[][][]) {
+  const covered = coveredBy(plans);
+  return plans.map(([outer = []], own) => {
     let steps = 0;
     let touching = 0;
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      const ax = outer[i * 2]!;
-      const az = outer[i * 2 + 1]!;
-      const ux = outer[j * 2]! - ax;
-      const uz = outer[j * 2 + 1]! - az;
-      const length = Math.hypot(ux, uz);
-      if (length < 1e-6) continue;
-      const count = Math.max(1, Math.floor(length / STEP));
-      for (let s = 0; s < count; s++) {
-        const t = (s + 0.5) / count;
-        if (covered(ax + ux * t + (uz / length) * side, az + uz * t - (ux / length) * side, own)) touching++;
-      }
-      steps += count;
+    for (const p of along(outer, STEP)) {
+      steps++;
+      if (covered(p.x + p.dx * BESIDE, p.z + p.dz * BESIDE, own)) touching++;
     }
     return steps ? touching / steps : 0;
+  });
+}
+
+const CARRIAGE = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "pedestrian", "road", "trunk_link", "primary_link", "secondary_link", "tertiary_link"]);
+const NAMED_ONLY = new Set(["footway", "path", "steps", "service", "cycleway"]);
+
+/** Streets a house may front. Paths and service ways run through courtyards too: only those with a name count. */
+export const isPublicWay = (tags: Record<string, string>) =>
+  !["yes", "building_passage"].includes(tags.tunnel ?? "") && (CARRIAGE.has(tags.highway ?? "") || (NAMED_ONLY.has(tags.highway ?? "") && !!tags.name));
+
+export type Way = { pts: number[]; width: number };
+const SIGHT = 15;
+const NARROWEST = 3;
+/** A house set back in open ground sees no street either, but nothing shuts it in. */
+const SHUT_IN = 0.4;
+
+/**
+ * Whether each building stands in a courtyard: no point of its outline, looking straight out, meets a street before
+ * another building, and buildings shut in a good part of it.
+ */
+export function inCourtyard(plans: number[][][], ways: Way[]) {
+  const covered = coveredBy(plans);
+  const pieces = ways.flatMap(({ pts, width }) => {
+    const half = Math.max(width, NARROWEST) / 2;
+    const out: { ax: number; az: number; ux: number; uz: number; half: number }[] = [];
+    for (let i = 0; i + 3 < pts.length; i += 2) out.push({ ax: pts[i]!, az: pts[i + 1]!, ux: pts[i + 2]! - pts[i]!, uz: pts[i + 3]! - pts[i + 1]!, half });
+    return out;
+  });
+  const near = binned(pieces.map((p) => boxOf([p.ax, p.az, p.ax + p.ux, p.az + p.uz], p.half)));
+  const onStreet = (x: number, z: number) =>
+    near(x, z).some((k) => {
+      const p = pieces[k]!;
+      const long = p.ux * p.ux + p.uz * p.uz;
+      const t = long ? Math.max(0, Math.min(1, ((x - p.ax) * p.ux + (z - p.az) * p.uz) / long)) : 0;
+      return Math.hypot(x - p.ax - p.ux * t, z - p.az - p.uz * t) <= p.half;
+    });
+  return plans.map(([outer = []], own) => {
+    let steps = 0;
+    let shut = 0;
+    for (const p of along(outer, 1)) {
+      steps++;
+      for (let d = BESIDE; d <= SIGHT; d += STEP) {
+        const x = p.x + p.dx * d;
+        const z = p.z + p.dz * d;
+        if (covered(x, z, own)) {
+          shut++;
+          break;
+        }
+        if (onStreet(x, z)) return false;
+      }
+    }
+    return steps > 0 && shut / steps >= SHUT_IN;
   });
 }

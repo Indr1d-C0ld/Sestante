@@ -2,7 +2,7 @@ import { plateKey, poseFor, shotOf, type PlatePart, type PlatePose, type PlateRe
 import { canPlace, LEAST_PART, wholePlate, type StereoInput, type StereoResult } from "../vision/stereo.ts";
 import type { RoofsInput, StereoAsk, StereoReply } from "../vision/stereoWorker.ts";
 import { api, scaleCanvas } from "../core/api.ts";
-import { fromNeighbours, settle, TO_MID_ROOF, type Known } from "../core/neighbours.ts";
+import { behind, fromNeighbours, settle, TO_MID_ROOF, type Known } from "../core/neighbours.ts";
 import { fillRing } from "../vision/analyze.ts";
 import { FIXED_SOURCES } from "../vision/laser.ts";
 import type { Engine } from "../world/engine.ts";
@@ -299,7 +299,7 @@ export function stereoFollowers(engine: Engine, summary: StereoSummary) {
     const near = fromNeighbours(planOf(b), known);
     if (near == null) return [];
     // The roof's rise is drawn as it was: walls of two metres at least stay under it.
-    return [{ b, to: Math.max(settle(b.guess, near) + b.roofHeight / 2, b.roofHeight + 2) }];
+    return [{ b, to: Math.max(behind(settle(b.guess, near), b.yard) + b.roofHeight / 2, b.roofHeight + 2) }];
   });
 }
 

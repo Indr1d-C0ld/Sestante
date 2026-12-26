@@ -443,8 +443,8 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
         "ombre e parallasse": `dal confronto di ${b.shots ?? "più"} riprese, in metri con le ombre${b.range ? `, ${b.range[0].toFixed(1)}–${b.range[1].toFixed(1)} m` : ""}`,
         "ombre multi-data": `dalle ombre di ${b.shots ?? "più"} riprese${b.range ? `, ${b.range[0].toFixed(1)}–${b.range[1].toFixed(1)} m` : ""}`,
         ombra: `letta dall'ombra sulla lastra, attendibilità ${(b.confidence * 100).toFixed(0)}%`,
-        quartiere: "stimata dagli edifici vicini, secondo la pianta e quanto è addossato",
-        "tipo edilizio": b.contact != null && b.guess != null ? "tipica per questo tipo, corretta con gli edifici vicini se ce ne sono" : "tipica per questo tipo",
+        quartiere: `stimata dagli edifici vicini, secondo la pianta e quanto è addossato${b.yard ? "; sta in un cortile, quindi più bassa" : ""}`,
+        "tipo edilizio": b.contact != null && b.guess != null ? `tipica per questo tipo, corretta con gli edifici vicini se ce ne sono${b.yard ? "; sta in un cortile, quindi più bassa" : ""}` : "tipica per questo tipo",
         ripresa: "corpo dedotto da tetto e ombra",
         LiDAR: "misurata dal rilievo laser nazionale",
       };

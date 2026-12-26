@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { contacts, fromNeighbours, settle, shareOf, type Known } from "../src/core/neighbours.ts";
+import { behind, contacts, fromNeighbours, inCourtyard, isPublicWay, settle, shareOf, type Known } from "../src/core/neighbours.ts";
 
 // The module of the world opens a worker as it loads, which Node does not have.
 (globalThis as { Worker?: unknown }).Worker ??= class {};
@@ -59,4 +59,27 @@ test("applying the heights moves the unmeasured neighbours too, and taking them 
   assert.equal(shed.height, once);
   removeStereo(engine);
   for (const [i, b] of buildings.entries()) for (const key of ["height", "top", "source", "levels"] as const) assert.equal(b[key], start[i]![key]);
+});
+
+test("a body behind the houses is in a courtyard; the houses, and a farm in open ground, are not", () => {
+  // Four houses round a yard, streets outside them on every side.
+  const plans = [[box(0, 0, 40, 10)], [box(0, 30, 40, 10)], [box(0, 10, 10, 20)], [box(30, 10, 10, 20)], [box(16, 16, 8, 8)], [box(300, 300, 12, 12)]];
+  const ways = [{ pts: [-5, -5, 45, -5, 45, 45, -5, 45, -5, -5], width: 6 }];
+  assert.deepEqual(inCourtyard(plans, ways), [false, false, false, false, true, false]);
+  // A street into the yard, through the gap a missing house leaves, brings it out.
+  assert.equal(inCourtyard(plans, [...ways, { pts: [20, -5, 20, 14], width: 4 }])[4], false);
+});
+
+test("paths count as streets only with a name, and passages under a house never", () => {
+  assert.ok(isPublicWay({ highway: "residential" }));
+  assert.ok(!isPublicWay({ highway: "footway" }));
+  assert.ok(isPublicWay({ highway: "steps", name: "Scala Santa" }));
+  assert.ok(!isPublicWay({ highway: "residential", tunnel: "building_passage" }));
+});
+
+test("a courtyard lowers a guess, never lifts a shed", () => {
+  assert.ok(Math.abs(behind(10, true) - 6) < 1e-9);
+  assert.equal(behind(10, false), 10);
+  assert.equal(behind(3, true), 2.5);
+  assert.equal(behind(2, true), 2);
 });
