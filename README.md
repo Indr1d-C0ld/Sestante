@@ -860,41 +860,43 @@ Ogni satellite guarda da un lato diverso. Fra due riprese dello stesso posto ogn
 4. **Appoggio sulla mappa.** Uno spostamento e un'inclinazione comuni a tutte le riprese si trovano dai contorni delle sagome, che devono cadere sui bordi in tutte le foto insieme. Su una foto sola non si riusciva.
 5. **Metri.** La scena si illumina col sole di ogni data, e il suolo passa dal buio alla luce dove finiscono le ombre. È una sola incognita per centinaia di edifici, e ogni ripresa dà una risposta indipendente. Le riprese votano, e ognuna conta per gradi: di più se il bordo dell'ombra è netto e se la sua risposta è vicina alle altre. Dove almeno venti edifici hanno i piani sulla mappa, contano anche quelli: la scala è la media fra ombre e piani, e l'altezza di ognuno di quegli edifici è la media fra le riprese e i suoi piani. Se le due non vanno d'accordo, il margine si allarga.
 
-**Quanto sbaglia.** Riquadri di 600 m nel centro di undici città, giudicati dal laser (altezza mediana del tetto). Parigi, Lione, Anversa e Londra sono servite a costruire il metodo; le altre sette sono state scelte prima di vedere un solo risultato. La scala di ogni città è tarata sulle altre, mai su sé stessa. Numeri rifatti il 25 dicembre 2026, con le riprese lette come le legge il programma e gli elenchi delle date completi.
+**Quanto sbaglia.** Riquadri di 600 m nel centro di undici città, giudicati dal laser (altezza mediana del tetto). Parigi, Lione, Anversa e Londra sono servite a costruire il metodo; le altre sette sono state scelte prima di vedere un solo risultato. La scala è quella che usa il programma, tarata su otto città.
+
+Numeri rifatti il 26 dicembre 2026 con la 2.9.4. **Quelli pubblicati prima erano sbagliati dove la mappa è spostata:** il laser veniva letto sotto edifici disegnati fuori posto, a Perpignan di 10 m, a Nîmes di 9, a Tolosa di 7. Il programma tiene conto dello spostamento quando applica il laser; mancava negli script che giudicano queste altezze. Dove lo spostamento è grande l'errore vero è quasi sempre più basso di quello pubblicato.
 
 | Centro di | Foto | Tetti netti | Correlazione | Scala trovata / vera | Errore tipico | 80% entro | Tutti alti uguali | Piani | Giudizio del metodo |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Parigi, Bastiglia | 9 | 97% | 0,92 | 1,11 | 2,3 m | 4,5 m | 3,8 m | 1,8 m | affidabile |
-| Lione, Presqu'île | 10 | 98% | 0,85 | 1,06 | 1,6 m | 2,7 m | 1,8 m | 5,4 m | affidabile |
-| Anversa | 5 | 91% | 0,87 | 1,12 | 2,2 m | 3,8 m | 2,4 m | — | affidabile |
-| Londra | 6 | 93% | 0,88 | 1,07 | 1,7 m | 3,2 m | 2,9 m | 1,9 m | affidabile |
-| Nizza | 9 | 92% | 0,90 | 1,01 | 0,8 m | 1,8 m | 2,7 m | — | affidabile |
-| Rennes | 8 | 97% | 0,73 | 0,96 | 1,9 m | 4,0 m | 2,7 m | 3,8 m | affidabile |
-| Montpellier | 10 | 98% | 0,81 | — | — | — | 1,4 m | 2,1 m | rifiutata |
-| Nantes | 10 | 96% | 0,81 | 0,92 | 2,1 m | 3,6 m | 2,3 m | 3,3 m | affidabile |
-| Marsiglia | 9 | 92% | 0,71 | 0,86 | 3,5 m | 5,8 m | 2,2 m | 2,4 m | rifiutata |
-| Bristol | 7 | 82% | 0,85 | 1,02 | 3,0 m | 5,3 m | 4,2 m | 2,3 m | affidabile |
-| Leeds | 6 | 47% | 0,66 | — | — | — | 2,6 m | 2,7 m | rifiutata |
+| Parigi, Bastiglia | 9 | 97% | 0,93 | 1,08 | 1,9 m | 3,9 m | 3,7 m | 1,9 m | affidabile |
+| Lione, Presqu'île | 10 | 98% | 0,85 | 1,04 | 1,3 m | 2,2 m | 1,7 m | 5,5 m | affidabile |
+| Anversa | 6 | 91% | 0,86 | 1,07 | 1,9 m | 3,5 m | 2,3 m | — | affidabile |
+| Londra | 6 | 93% | 0,88 | 1,03 | 1,5 m | 2,9 m | 3,0 m | 1,8 m | affidabile |
+| Nizza | 10 | 92% | 0,93 | 0,96 | 1,0 m | 1,8 m | 2,6 m | — | affidabile |
+| Rennes | 8 | 97% | 0,76 | 0,96 | 1,8 m | 3,7 m | 2,7 m | 3,7 m | affidabile |
+| Montpellier | 10 | 98% | 0,80 | — | — | — | 1,4 m | 2,4 m | rifiutata |
+| Nantes | 10 | 96% | 0,83 | 0,92 | 1,8 m | 3,5 m | 2,4 m | 3,4 m | affidabile |
+| Marsiglia | 9 | 92% | 0,71 | — | — | — | 2,2 m | 2,5 m | rifiutata |
+| Bristol | 7 | 82% | 0,85 | 0,99 | 2,7 m | 4,8 m | 4,2 m | 2,4 m | affidabile |
+| Leeds | 6 | 47% | 0,62 | — | — | — | 2,8 m | 2,8 m | rifiutata |
 
-L'errore tipico è quello sotto cui sta metà degli edifici. "Tutti alti uguali" è l'errore di chi desse a ogni edificio l'altezza mediana vera, che nessuno conosce in partenza: dove gli edifici si somigliano è difficile da battere. "Piani" è l'errore di piani × 3,2 m sugli edifici che li hanno sulla mappa: a Parigi, Bristol e Marsiglia restano migliori, a Lione, Londra, Rennes e Nantes no. Dove il metodo si dichiara affidabile l'errore tipico va da 0,8 a 3,0 m, la scala sbaglia del 7% e il margine scritto sulla scheda dell'edificio (almeno 2 m più il 12% dell'altezza) contiene in media l'84% delle altezze vere.
+L'errore tipico è quello sotto cui sta metà degli edifici. "Tutti alti uguali" è l'errore di chi desse a ogni edificio l'altezza mediana vera, che nessuno conosce in partenza: dove gli edifici si somigliano è difficile da battere. "Piani" è l'errore di piani × 3,2 m, più 1,2 m di tetto, sugli edifici che li hanno sulla mappa: a Bristol restano migliori, a Parigi vanno alla pari, a Lione, Londra, Rennes e Nantes sono peggiori. Dove il metodo si dichiara affidabile l'errore tipico va da 1,0 a 2,7 m, la scala sbaglia del 5% e il margine scritto sulla scheda dell'edificio (almeno 2 m più il 12% dell'altezza) contiene in media l'86% delle altezze vere.
 
-**In città mai usate per tarare la scala.** Le stesse regole, con la scala così come sta nel programma, in altri dodici centri. In sette il metodo si dichiara affidabile: l'errore tipico va da 1,1 a 2,4 m, la scala sbaglia del 7% e il margine contiene in media l'80% delle altezze vere.
+**In città mai usate per tarare la scala.** Le stesse regole, con la scala così come sta nel programma, in altri dodici centri. In sette il metodo si dichiara affidabile: l'errore tipico va da 1,1 a 2,1 m, la scala sbaglia del 4% e il margine contiene in media l'88% delle altezze vere.
 
 | Centro di | Foto | Tetti netti | Correlazione | Scala trovata / vera | Errore tipico | 80% entro | Tutti alti uguali | Piani |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Tolosa | 9 | 98% | 0,57 | 1,11 | 2,0 m | 4,5 m | 2,2 m | 2,6 m |
-| Bordeaux | 10 | 95% | 0,72 | 0,96 | 2,2 m | 4,7 m | 2,1 m | 3,0 m |
-| Strasburgo | 9 | 99% | 0,76 | 1,02 | 1,6 m | 3,5 m | 2,9 m | 2,8 m |
-| Lilla | 8 | 93% | 0,76 | 1,06 | 1,9 m | 3,6 m | 2,5 m | 2,4 m |
-| Grenoble | 9 | 93% | 0,91 | 0,99 | 1,1 m | 2,6 m | 3,1 m | 4,2 m |
-| Gand | 5 | 92% | 0,82 | 1,15 | 2,1 m | 4,2 m | 2,6 m | 1,9 m |
-| Sheffield | 6 | 87% | 0,82 | 1,00 | 2,4 m | 4,4 m | 3,0 m | 3,5 m |
+| Tolosa | 9 | 98% | 0,90 | 1,07 | 1,4 m | 2,6 m | 2,0 m | 2,4 m |
+| Bordeaux | 10 | 95% | 0,86 | 0,98 | 1,6 m | 3,2 m | 2,2 m | 3,0 m |
+| Strasburgo | 9 | 99% | 0,86 | 0,97 | 1,4 m | 2,7 m | 2,8 m | 2,9 m |
+| Lilla | 8 | 93% | 0,80 | 1,04 | 1,6 m | 3,3 m | 2,5 m | 2,5 m |
+| Grenoble | 9 | 93% | 0,91 | 1,00 | 1,1 m | 2,6 m | 3,1 m | 4,2 m |
+| Gand | 5 | 92% | 0,87 | 1,08 | 1,5 m | 3,2 m | 2,4 m | 2,2 m |
+| Sheffield | 6 | 87% | 0,84 | 0,99 | 2,1 m | 4,1 m | 3,1 m | 3,3 m |
 
 Negli altri cinque (Amsterdam, Basilea, Birmingham, Ginevra, Manchester) le altezze sono rifiutate.
 
 **Cosa è cambiato rispetto ai numeri pubblicati prima.** In quasi tutte le città le riprese a confronto sono di più, perché gli elenchi delle date ora sono completi. Inoltre foto ed edifici sono quelli letti dal programma, mentre prima erano preparati a parte: a Londra e a Leeds, dove le riprese sono sei come prima, la differenza viene da lì. I giudizi si spostano in due direzioni:
-- **Londra e Bristol** erano rifiutate e ora passano, con 1,7 e 3,0 m;
-- **Marsiglia** era rifiutata, con gli elenchi completi passava sbagliando di 3,5 m, e ora è di nuovo rifiutata da un controllo in più, spiegato qui sotto;
+- **Londra e Bristol** erano rifiutate e ora passano, con 1,5 e 2,7 m;
+- **Marsiglia** era rifiutata, con gli elenchi completi passava sbagliando di 3,4 m, e ora è di nuovo rifiutata da un controllo in più, spiegato qui sotto;
 - **Montpellier** andava bene con otto riprese e con dieci è rifiutata, perché le ombre non concordano più.
 
 **Nel programma vero**, sugli edifici che cambiano altezza e misurando dal suolo al colmo: a Lione l'errore tipico passa da 6,3 a 1,3 m (384 edifici), a Parigi da 1,6 a 2,3 m (287). A Parigi quindi **peggiora**: i piani della mappa erano già buoni, e senza un laser il programma non può accorgersene. Un pulsante rimette le altezze di prima.
@@ -906,30 +908,30 @@ Negli altri cinque (Amsterdam, Basilea, Birmingham, Ginevra, Manchester) le alte
 
 **Quanto vale questo controllo.** È nato da una città sola. Fra gli elenchi completi e il ricalcolo di diciassette città con gruppi di riprese scelti a caso, su 67 risultati accettati ne ferma cinque: i tre di Marsiglia (errore da 3,1 a 3,4 m) e due che erano buoni, uno di Parigi e uno di Lione. Con la regola già fissata sono state poi misurate dodici città nuove. Sette erano già rifiutate. Le altre cinque passano:
 
-| Centro di | Riprese d'accordo | Errore tipico | Tutti alti uguali |
+| Centro di | Foto | Errore tipico (2.9.4) | Tutti alti uguali |
 | --- | --- | --- | --- |
-| Bruges | 3 | 1,5 m | 1,8 m |
-| Reims | 4 | 1,6 m | 2,8 m |
-| Saint-Étienne | 3 | 2,1 m | 2,7 m |
-| Lovanio | 3 | 2,1 m | 2,8 m |
-| Tolone | 4 | 3,4 m | 2,7 m |
+| Bruges | 4 | 1,4 m | 1,9 m |
+| Reims | 7 | 1,4 m | 2,7 m |
+| Saint-Étienne | 6 | 2,1 m | 2,6 m |
+| Lovanio | 5 | 2,1 m | 2,7 m |
+| Tolone | 9 | 3,0 m | 2,7 m |
 
 In quattro è giusto così. **Tolone invece sbaglia e il programma non se ne accorge:** lì pochi edifici hanno i piani sulla mappa, e manca il termine di confronto.
 
-**Riprese stirate.** A Tolone l'errore non sta solo nella scala: con quella giusta resterebbero 3,1 m. Segue invece la posizione: da un lato del riquadro gli edifici risultavano troppo alti, dal lato opposto troppo bassi. La pendenza del terreno non lo spiega (correlazione 0,15). La spiegazione più probabile è che le riprese siano un po' stirate l'una rispetto all'altra: lungo l'inclinazione, uno stiramento somiglia a tetti che crescono da un lato all'altro. I tetti da soli non possono distinguerlo, le strade sì. Con almeno cinque riprese il programma misura quanto si spostano strade e cortili in riquadri di 150 m, lasciando fuori ciò che gli edifici inclinati possono coprire, e toglie dalle altezze l'inclinazione trovata. Ne toglie solo la parte sicura, cioè quella che resta escludendo una ripresa alla volta.
+**Riprese stirate.** A Tolone l'errore non sta solo nella scala: con quella giusta, prima di questa correzione, sarebbero rimasti 3,1 m. Segue invece la posizione: da un lato del riquadro gli edifici risultavano troppo alti, dal lato opposto troppo bassi. La pendenza del terreno non lo spiega (correlazione 0,15). La spiegazione più probabile è che le riprese siano un po' stirate l'una rispetto all'altra: lungo l'inclinazione, uno stiramento somiglia a tetti che crescono da un lato all'altro. I tetti da soli non possono distinguerlo, le strade sì. Con almeno cinque riprese il programma misura quanto si spostano strade e cortili in riquadri di 150 m, lasciando fuori ciò che gli edifici inclinati possono coprire, e toglie dalle altezze l'inclinazione trovata. Ne toglie solo la parte sicura, cioè quella che resta escludendo una ripresa alla volta.
 
 Errore tipico contro il laser, prima e dopo, nelle città dove cambia di almeno 5 cm:
 
 | Centro di | Prima | Dopo | | Centro di | Prima | Dopo |
 | --- | --- | --- | --- | --- | --- | --- |
-| Tolone | 3,42 m | 2,83 m | | Sheffield | 2,38 m | 2,26 m |
-| Bordeaux | 2,17 m | 1,67 m | | Tolosa | 2,02 m | 1,97 m |
-| Nantes | 2,06 m | 1,85 m | | Anversa | 1,71 m | **1,79 m** |
-| Reims | 1,64 m | 1,47 m | | Lione | 1,33 m | **1,45 m** |
-| Lilla | 1,89 m | 1,75 m | | Nizza | 1,00 m | **1,36 m** |
-| Parigi | 1,97 m | 1,83 m | | | | |
+| Tolone | 3,38 m | 2,90 m | | Lovanio | 2,13 m | 2,04 m |
+| Bordeaux | 2,05 m | 1,68 m | | Rennes | 1,86 m | 1,79 m |
+| Nantes | 2,07 m | 1,76 m | | Anversa | 1,78 m | **1,85 m** |
+| Lilla | 1,77 m | 1,66 m | | Lione | 1,31 m | **1,37 m** |
+| Reims | 1,60 m | 1,50 m | | Nizza | 1,00 m | **1,33 m** |
+| Parigi | 1,99 m | 1,90 m | | | | |
 
-Sulle venti città accettate prima e dopo la media passa da 1,92 a 1,85 m: poco. **Tre peggiorano, e Nizza più delle altre.** Nella 2.9.3 anche Montpellier, che era rifiutata, veniva accettata con un errore di 2,8 m; dalla 2.9.4 è di nuovo rifiutata, come spiega il paragrafo che segue. Il laser non entra nel calcolo, serve solo a giudicarlo. Una prima versione, che usava pezzi di suolo di 30 m, peggiorava la media e portava Tolosa a 3,6 m: è stata scartata. Il calcolo dura circa un quinto in più. Le tabelle qui sopra sono precedenti a questa correzione.
+Sulle venti città accettate prima e dopo la media passa da 1,82 a 1,76 m: poco. **Tre peggiorano, e Nizza più delle altre.** Nella 2.9.3 anche Montpellier, che era rifiutata, veniva accettata con un errore di 3,0 m; dalla 2.9.4 è di nuovo rifiutata, come spiega il paragrafo che segue. Il laser non entra nel calcolo, serve solo a giudicarlo. Una prima versione, che usava pezzi di suolo di 30 m, peggiorava la media: è stata scartata. Il calcolo dura circa un quinto in più.
 
 **Un voto per gradi.** Fino alla 2.9.3 una ripresa contava per intero o non contava affatto, e le distanze dall'ombra finivano in caselle fisse. Bastava così moltiplicare tutte le altezze per 1,03, che non dovrebbe cambiare nulla, per ribaltare un giudizio: succedeva in 7 centri su 16 mai visti. Ora le caselle si provano in quattro posizioni insieme, e ogni ripresa pesa quanto è netto il bordo della sua ombra e quanto concorda con le altre.
 
@@ -938,32 +940,36 @@ La regola è stata bloccata prima di scaricare i dati e provata su sedici centri
 | Centri nuovi e loro gruppi, 60 casi | 2.9.3 | 2.9.4 |
 | --- | --- | --- |
 | Giudizi che si ribaltano spostando le altezze dell'1,5 o del 3% | 10 | 2 |
-| Accettazioni buone | 10 | 15 |
-| Accettazioni sbagliate | 2 | 3 |
+| Accettazioni buone | 10 | 16 |
+| Accettazioni sbagliate | 2 | 2 |
 
 | Centro accettato dalla 2.9.4 | Errore tipico | Tutti alti uguali | Con la 2.9.3 |
 | --- | --- | --- | --- |
 | Rouen | 1,4 m | 2,3 m | rifiutato |
-| Brest | 1,6 m | 2,7 m | rifiutato |
-| Besançon | 1,7 m | 2,2 m | 1,7 m |
-| Caen | 2,1 m | 4,3 m | rifiutato |
-| Le Havre | 2,6 m | 5,7 m | 2,8 m |
-| Clermont-Ferrand | **2,0 m** | 1,9 m | 2,1 m |
-| Mulhouse | **2,9 m** | 2,5 m | rifiutato |
-| Perpignan | **3,5 m** | 1,5 m | 3,3 m |
+| Brest | 1,5 m | 2,6 m | rifiutato |
+| Besançon | 1,7 m | 2,1 m | 1,7 m |
+| Caen | 1,4 m | 3,7 m | rifiutato |
+| Le Havre | 2,7 m | 5,6 m | 2,8 m |
+| Mulhouse | 2,1 m | 2,5 m | rifiutato |
+| Clermont-Ferrand | **2,0 m** | 1,8 m | 2,1 m |
+| Perpignan | **2,6 m** | 1,5 m | 2,4 m |
 
-**Tre centri accettati su otto, gli ultimi, sono sbagliati**: in una città nuova il giudizio "affidabile" va preso con prudenza. Mulhouse è un errore che la 2.9.3 non faceva: la condizione fissata in partenza era di non averne in più, e la regola è stata adottata lo stesso perché accetta più casi buoni e dipende meno dal caso. Gli altri otto centri (Aix-en-Provence, Amiens, Le Mans, Limoges, Metz, Orléans, Poitiers, Tours) sono rifiutati. Tutti hanno lo stesso rilievo, quello francese: altrove può andare diversamente.
+**Due centri accettati su otto, gli ultimi, sono sbagliati**: in una città nuova il giudizio "affidabile" va preso con prudenza. La condizione fissata in partenza era di non avere più accettazioni sbagliate di prima, ed è rispettata. Fino al 26 dicembre 2026 qui c'era scritto il contrario, con tre centri sbagliati e Perpignan a 3,5 m: a Mulhouse e a Perpignan la mappa è spostata di 6 e di 10 m, e il confronto col laser non ne teneva conto.
 
-Nelle venti città già misurate e accettate prima e dopo la media resta quasi uguale, da 1,85 a 1,83 m: migliorano di più Nizza (da 1,36 a 1,03) e Gand (da 2,12 a 1,85), peggiorano Tolosa (da 1,97 a 2,09) e Tolone (da 2,83 a 2,93). Il calcolo dura circa un quinto in più.
+Gli altri otto centri (Aix-en-Provence, Amiens, Le Mans, Limoges, Metz, Orléans, Poitiers, Tours) sono rifiutati. Tutti hanno lo stesso rilievo, quello francese: altrove può andare diversamente.
+
+Nelle venti città già misurate e accettate prima e dopo la media resta quasi uguale, da 1,76 a 1,73 m: migliorano di più Nizza (da 1,33 a 1,00) e Bristol (da 2,93 a 2,72), peggiorano di 6 o 7 cm Tolosa, Nantes e Tolone. Il calcolo dura circa un quinto in più.
+
+**Perché Perpignan sbaglia.** Le proporzioni fra gli edifici sono buone: con la scala giusta l'errore sarebbe di 0,9 m. Sono le ombre a dare una misura troppo alta: un edificio mediano di 19,4 m, contro i 15,3 dei piani e i 14,7 del laser. La spiegazione più probabile sono gli alberi e i corpi che la mappa non ha, alti più di 2,5 m sul 44% del suolo libero: la loro ombra viene presa per quella degli edifici. Togliendo quel suolo col laser la lettura torna giusta, ma il laser di solito non c'è. In venticinque città lo stesso accorgimento aiuta solo con le altezze già vere, non con quelle trovate dal programma, quindi per ora non c'è un rimedio.
 
 **Foto doppie e date sbagliate.** L'archivio pubblica a volte la stessa fotografia con due date. Ad Anversa quella del 28 giugno 2018 è la stessa del 15 settembre 2016, a Nizza quella del 10 agosto 2018 è la stessa del 27 agosto 2015. Le ombre dicono quale data è vera: ad Anversa, col sole di fine giugno, gli edifici dovrebbero essere alti 1,8 volte tanto. La scheda lo segnala.
 
 **L'inclinazione senza rilievo.** Lo stesso calcolo dà l'inclinazione assoluta di ogni ripresa. Nella città sintetica dei test torna entro 0,08 metri per metro. Insieme trova di quanto il suolo della foto è spostato rispetto alla mappa: è quello che serve per rimetterlo al suo posto.
 
-Cosa è stato provato e scartato, o sbagliato:
+Cosa è stato provato e scartato, o sbagliato (i metri di questo elenco sono quelli letti al momento della prova, prima di correggere il confronto col laser):
 - **Riconoscere Montpellier da un segnale solo.** Rifiutare dove un secondo gruppo di riprese dà un'altra misura quasi con la stessa forza fermava anche Bordeaux e Parigi. Rifiutare ogni volta che ombre e piani sono lontani fermava Parigi e Lione, dove lo sono di più che a Montpellier e le altezze sono buone.
 - **Le quattro posizioni delle caselle senza il voto per gradi.** Dimezzavano i giudizi ballerini, ma Rennes, che è buona, finiva rifiutata per una ripresa sola.
-- **La prima taratura delle ombre era illusoria.** Su Parigi, Lione e Anversa bastava dividere per 0,92, e la scala tornava entro il 3%. Nelle città mai viste la scala veniva bassa dell'11–22%. Ora il fattore è 0,83, misurato su otto città, con un errore di circa il 10% che la scheda dichiara. Rifatto il conto su nove con gli elenchi completi verrebbe 0,80, e quello dei piani 0,86 invece di 0,84: la media fra i due cambia dell'1%, e nel programma sono rimasti quelli di prima.
+- **La prima taratura delle ombre era illusoria.** Su Parigi, Lione e Anversa bastava dividere per 0,92, e la scala tornava entro il 3%. Nelle città mai viste la scala veniva bassa dell'11–22%. Ora il fattore è 0,83, misurato su otto città, con un errore di circa il 10% che la scheda dichiara. Rifatto il conto sulle venti città accettate, con il laser letto al posto giusto, viene ancora 0,83, e quello dei piani 0,85 invece di 0,84.
 - **Perché le ombre danno una misura bassa.** In una città sintetica fatta di blocchi il fattore è 1,01: la geometria è giusta. Mettendo la superficie vera del laser al posto dei blocchi, in sei città sale a 0,90–0,99. L'ombra la gettano gronde e ali basse, non il centro del tetto, e il resto si perde negli errori delle singole altezze.
 - **Tre spiegazioni smentite:** i cortili (usando solo il suolo lungo le strade non cambia nulla), gli edifici non misurati, i punti che più edifici possono ombreggiare.
 - **"Ombre e piani sbagliano sempre per difetto, quindi vale la maggiore."** Sembrava vero su quattro città. Su otto la media delle due regge meglio.
