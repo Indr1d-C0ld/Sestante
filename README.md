@@ -80,7 +80,7 @@ Senza chiavi funziona già tutto ciò che usa fonti libere: la sezione [Chiavi p
 | --- | --- |
 | `npm start` | Server di produzione sulla porta 4173, con la build in `dist/` |
 | `npm run dev` | Sviluppo con Vite e ricarica a caldo (usa anche la porta successiva) |
-| `npm test` | I 227 test, su scene sintetiche di cui si conosce la verità |
+| `npm test` | I 229 test, su scene sintetiche di cui si conosce la verità |
 | `npm run typecheck` | Controllo dei tipi |
 
 Variabili d'ambiente: `PORT` per la porta, `SESTANTE_DATA` per la cartella dei dati (predefinita `data/` nel progetto). Il server ascolta solo su `127.0.0.1`.
@@ -858,7 +858,7 @@ Ogni satellite guarda da un lato diverso. Fra due riprese dello stesso posto ogn
 2. **Geometria.** Spostamento e inclinazione di ogni ripresa e altezza relativa di ogni tetto si risolvono insieme. Il suolo, che è a quota zero, fissa l'origine.
 3. **Altezza di ogni tetto.** Si provano 65 altezze: a quella giusta tutte le riprese mostrano lo stesso tetto nello stesso punto. Se il massimo non è netto, l'edificio resta com'era.
 4. **Appoggio sulla mappa.** Uno spostamento e un'inclinazione comuni a tutte le riprese si trovano dai contorni delle sagome, che devono cadere sui bordi in tutte le foto insieme. Su una foto sola non si riusciva.
-5. **Metri.** La scena si illumina col sole di ogni data, e il suolo passa dal buio alla luce dove finiscono le ombre. È una sola incognita per centinaia di edifici, e ogni ripresa dà una risposta indipendente. Dove almeno venti edifici hanno i piani sulla mappa, contano anche quelli: la scala è la media fra ombre e piani, e l'altezza di ognuno di quegli edifici è la media fra le riprese e i suoi piani. Se le due non vanno d'accordo, il margine si allarga.
+5. **Metri.** La scena si illumina col sole di ogni data, e il suolo passa dal buio alla luce dove finiscono le ombre. È una sola incognita per centinaia di edifici, e ogni ripresa dà una risposta indipendente. Le riprese votano, e ognuna conta per gradi: di più se il bordo dell'ombra è netto e se la sua risposta è vicina alle altre. Dove almeno venti edifici hanno i piani sulla mappa, contano anche quelli: la scala è la media fra ombre e piani, e l'altezza di ognuno di quegli edifici è la media fra le riprese e i suoi piani. Se le due non vanno d'accordo, il margine si allarga.
 
 **Quanto sbaglia.** Riquadri di 600 m nel centro di undici città, giudicati dal laser (altezza mediana del tetto). Parigi, Lione, Anversa e Londra sono servite a costruire il metodo; le altre sette sono state scelte prima di vedere un solo risultato. La scala di ogni città è tarata sulle altre, mai su sé stessa. Numeri rifatti il 25 dicembre 2026, con le riprese lette come le legge il programma e gli elenchi delle date completi.
 
@@ -901,8 +901,8 @@ Negli altri cinque (Amsterdam, Basilea, Birmingham, Ginevra, Manchester) le alte
 
 **Quando si rifiuta.** Il metodo giudica sé stesso senza il laser, e in otto di queste ventitré città non lascia applicare le altezze (il suolo può andare al suo posto lo stesso):
 - **meno dell'80% di tetti netti** (Leeds, Manchester, Basilea): edifici a gradoni, o riprese prese tutte dallo stesso lato. Con quattro riprese di Parigi quasi parallele i tetti netti erano il 39% e l'errore 10 m;
-- **riprese che non concordano sulle ombre** (Montpellier, Amsterdam, Birmingham, Ginevra). I piani da soli non bastano a dare i metri;
-- **ombre e piani che si contraddicono** (Marsiglia). Se solo tre fotografie concordano sulle ombre, il minimo, e i piani della mappa danno una scala lontana più di un quinto, uno dei due sbaglia e non si può dire quale. A Marsiglia le ombre danno un edificio mediano di 15 m, i piani di 20.
+- **riprese che non concordano sulle ombre** (Amsterdam, Birmingham, Ginevra). I piani da soli non bastano a dare i metri;
+- **ombre e piani che si contraddicono** (Marsiglia e Montpellier). Se le fotografie che concordano sulle ombre sono poche, o concordano solo in parte, e i piani della mappa danno una scala lontana più di un quinto, uno dei due sbaglia e non si può dire quale. A Marsiglia le ombre danno un edificio mediano di 15 m, i piani di 20; a Montpellier 13 e 16.
 
 **Quanto vale questo controllo.** È nato da una città sola. Fra gli elenchi completi e il ricalcolo di diciassette città con gruppi di riprese scelti a caso, su 67 risultati accettati ne ferma cinque: i tre di Marsiglia (errore da 3,1 a 3,4 m) e due che erano buoni, uno di Parigi e uno di Lione. Con la regola già fissata sono state poi misurate dodici città nuove. Sette erano già rifiutate. Le altre cinque passano:
 
@@ -929,13 +929,40 @@ Errore tipico contro il laser, prima e dopo, nelle città dove cambia di almeno 
 | Lilla | 1,89 m | 1,75 m | | Nizza | 1,00 m | **1,36 m** |
 | Parigi | 1,97 m | 1,83 m | | | | |
 
-Sulle venti città accettate prima e dopo la media passa da 1,92 a 1,85 m: poco. **Tre peggiorano, e Nizza più delle altre.** Inoltre **Montpellier, che era rifiutata, ora è accettata con un errore di 2,8 m**, e non dovrebbe: contando anche lei la media è 1,90 m. Il laser non entra nel calcolo, serve solo a giudicarlo. Una prima versione, che usava pezzi di suolo di 30 m, peggiorava la media e portava Tolosa a 3,6 m: è stata scartata. Il calcolo dura circa un quinto in più. Le tabelle qui sopra sono precedenti a questa correzione.
+Sulle venti città accettate prima e dopo la media passa da 1,92 a 1,85 m: poco. **Tre peggiorano, e Nizza più delle altre.** Nella 2.9.3 anche Montpellier, che era rifiutata, veniva accettata con un errore di 2,8 m; dalla 2.9.4 è di nuovo rifiutata, come spiega il paragrafo che segue. Il laser non entra nel calcolo, serve solo a giudicarlo. Una prima versione, che usava pezzi di suolo di 30 m, peggiorava la media e portava Tolosa a 3,6 m: è stata scartata. Il calcolo dura circa un quinto in più. Le tabelle qui sopra sono precedenti a questa correzione.
+
+**Un voto per gradi.** Fino alla 2.9.3 una ripresa contava per intero o non contava affatto, e le distanze dall'ombra finivano in caselle fisse. Bastava così moltiplicare tutte le altezze per 1,03, che non dovrebbe cambiare nulla, per ribaltare un giudizio: succedeva in 7 centri su 16 mai visti. Ora le caselle si provano in quattro posizioni insieme, e ogni ripresa pesa quanto è netto il bordo della sua ombra e quanto concorda con le altre.
+
+La regola è stata bloccata prima di scaricare i dati e provata su sedici centri francesi nuovi, più 44 gruppi di riprese scelti a caso. "Sbagliata" vuol dire peggio che dare a tutti gli edifici la stessa altezza mediana vera.
+
+| Centri nuovi e loro gruppi, 60 casi | 2.9.3 | 2.9.4 |
+| --- | --- | --- |
+| Giudizi che si ribaltano spostando le altezze dell'1,5 o del 3% | 10 | 2 |
+| Accettazioni buone | 10 | 15 |
+| Accettazioni sbagliate | 2 | 3 |
+
+| Centro accettato dalla 2.9.4 | Errore tipico | Tutti alti uguali | Con la 2.9.3 |
+| --- | --- | --- | --- |
+| Rouen | 1,4 m | 2,3 m | rifiutato |
+| Brest | 1,6 m | 2,7 m | rifiutato |
+| Besançon | 1,7 m | 2,2 m | 1,7 m |
+| Caen | 2,1 m | 4,3 m | rifiutato |
+| Le Havre | 2,6 m | 5,7 m | 2,8 m |
+| Clermont-Ferrand | **2,1 m** | 1,9 m | 2,1 m |
+| Mulhouse | **2,9 m** | 2,5 m | rifiutato |
+| Perpignan | **3,5 m** | 1,5 m | 3,3 m |
+
+**Tre centri accettati su otto, gli ultimi, sono sbagliati**: in una città nuova il giudizio "affidabile" va preso con prudenza. Mulhouse è un errore che la 2.9.3 non faceva: la condizione fissata in partenza era di non averne in più, e la regola è stata adottata lo stesso perché accetta più casi buoni e dipende meno dal caso. Gli altri otto centri (Aix-en-Provence, Amiens, Le Mans, Limoges, Metz, Orléans, Poitiers, Tours) sono rifiutati. Tutti hanno lo stesso rilievo, quello francese: altrove può andare diversamente.
+
+Nelle venti città già misurate e accettate prima e dopo la media resta quasi uguale, da 1,85 a 1,83 m: migliorano di più Nizza (da 1,36 a 1,03) e Gand (da 2,12 a 1,85), peggiorano Tolosa (da 1,97 a 2,09) e Tolone (da 2,83 a 2,93). Il calcolo dura circa un quinto in più.
 
 **Foto doppie e date sbagliate.** L'archivio pubblica a volte la stessa fotografia con due date. Ad Anversa quella del 28 giugno 2018 è la stessa del 15 settembre 2016, a Nizza quella del 10 agosto 2018 è la stessa del 27 agosto 2015. Le ombre dicono quale data è vera: ad Anversa, col sole di fine giugno, gli edifici dovrebbero essere alti 1,8 volte tanto. La scheda lo segnala.
 
 **L'inclinazione senza rilievo.** Lo stesso calcolo dà l'inclinazione assoluta di ogni ripresa. Nella città sintetica dei test torna entro 0,08 metri per metro. Insieme trova di quanto il suolo della foto è spostato rispetto alla mappa: è quello che serve per rimetterlo al suo posto.
 
 Cosa è stato provato e scartato, o sbagliato:
+- **Riconoscere Montpellier da un segnale solo.** Rifiutare dove un secondo gruppo di riprese dà un'altra misura quasi con la stessa forza fermava anche Bordeaux e Parigi. Rifiutare ogni volta che ombre e piani sono lontani fermava Parigi e Lione, dove lo sono di più che a Montpellier e le altezze sono buone.
+- **Le quattro posizioni delle caselle senza il voto per gradi.** Dimezzavano i giudizi ballerini, ma Rennes, che è buona, finiva rifiutata per una ripresa sola.
 - **La prima taratura delle ombre era illusoria.** Su Parigi, Lione e Anversa bastava dividere per 0,92, e la scala tornava entro il 3%. Nelle città mai viste la scala veniva bassa dell'11–22%. Ora il fattore è 0,83, misurato su otto città, con un errore di circa il 10% che la scheda dichiara. Rifatto il conto su nove con gli elenchi completi verrebbe 0,80, e quello dei piani 0,86 invece di 0,84: la media fra i due cambia dell'1%, e nel programma sono rimasti quelli di prima.
 - **Perché le ombre danno una misura bassa.** In una città sintetica fatta di blocchi il fattore è 1,01: la geometria è giusta. Mettendo la superficie vera del laser al posto dei blocchi, in sei città sale a 0,90–0,99. L'ombra la gettano gronde e ali basse, non il centro del tetto, e il resto si perde negli errori delle singole altezze.
 - **Tre spiegazioni smentite:** i cortili (usando solo il suolo lungo le strade non cambia nulla), gli edifici non misurati, i punti che più edifici possono ombreggiare.
@@ -1179,7 +1206,7 @@ Tecnologie: Node con TypeScript nativo e `node:sqlite` sul server; React 19, Map
 - Dove SRTM ha già registrato una struttura massiccia, come le piramidi di Giza, il rilievo e l'edificio mappato si sovrappongono.
 - Le altezze lette dalle ombre risentono dell'inclinazione del satellite e di ciò su cui cade l'ombra: sono stime, e la scheda ne riporta l'attendibilità. Misurano il livello della gronda, non il colmo. Dove asfalto al sole e in ombra non si distinguono, come nel riquadro di Parigi, lo scarto tipico supera i 7 m: la lastra viene segnalata e quelle letture non decidono l'altezza dell'edificio.
 - Lo spostamento della mappa rispetto al rilievo si corregge solo se è comune a tutto il riquadro: una sagoma sbagliata per conto suo resta letta dove sta. Gli edifici larghi due o tre metri possono prendere l'altezza del muro accanto.
-- Ombre e parallasse vuole almeno quattro fotografie satellitari diverse per le altezze e tre per il suolo: fra venticinque centri con un rilievo laser, venti ne avevano quattro e ventuno tre. Non legge i tetti sotto i 90 m² né quelli a meno di 21 m dal bordo del riquadro, dà un'altezza sola per sagoma, e la sua scala porta un errore di circa il 10% comune a tutti gli edifici. Dove gli edifici a gradoni sono molti, come a Leeds, si rifiuta. Il giudizio che dà di sé può però sbagliare: a Tolone e a Montpellier accetta altezze fuori di 2,8 m.
+- Ombre e parallasse vuole almeno quattro fotografie satellitari diverse per le altezze e tre per il suolo: fra venticinque centri con un rilievo laser, venti ne avevano quattro e ventuno tre. Non legge i tetti sotto i 90 m² né quelli a meno di 21 m dal bordo del riquadro, dà un'altezza sola per sagoma, e la sua scala porta un errore di circa il 10% comune a tutti gli edifici. Dove gli edifici a gradoni sono molti, come a Leeds, si rifiuta. Il giudizio che dà di sé può però sbagliare: accetta altezze fuori di 2,9 m a Tolone e a Mulhouse, e di 3,5 m a Perpignan.
 - L'allineamento a terra vuole una ripresa con una sola geometria, o cucita da fotografie che i tetti confermano una per una. Le altre restano appoggiate ai tetti, col suolo qualche metro fuori posto. Va chiesto dal Laboratorio: non parte da solo all'apertura. La misura legge un quadrato di al massimo 800 m di lato attorno a te: se fuori da lì il riquadro mostra un'altra fotografia, la ripresa non si allinea. I contorni e le date vengono da Esri, che a volte risponde in un minuto o non risponde: senza contorni la ripresa conta come una sola ma le si chiede di più, senza data non si confronta, e la scheda dice l'una e l'altra cosa. Il laser non allinea le riprese cucite.
 - La datazione degli edifici può sbagliare con alberi e cantieri, e sul Colosseo non esiste una verità di confronto: ogni voce riporta la certezza e va controllata a occhio. Gli scatti con la sola data di pubblicazione non contribuiscono.
 - Il banco delle ombre si confonde dove altri edifici o alberi proiettano ombra sulla stessa zona.

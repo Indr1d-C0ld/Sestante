@@ -141,17 +141,25 @@ export const PLATES_FOR_GROUND = 3;
 /** Roofs told apart, below which no comparison is worth anything. */
 export const ROOFS_NEEDED = 25;
 const PLATES_FOR_HEIGHTS = 4;
-/** Photographs whose shadows must agree on the metre. */
-const SHADOWS_NEEDED = 3;
+/**
+ * Photographs whose shadows must agree on the metre. They count by degrees, so a clean edge in full agreement is worth one and
+ * three ordinary ones about this much. Counted whole or not at all, one photograph on the edge decided a city: in 7 of 16
+ * new centres the verdict changed when every height was multiplied by 1.03.
+ */
+const SHADOWS_NEEDED = 2.35;
+/** Share of the readable photographs that must agree. */
+const SHADOWS_SHARE = 0.43;
+/** Agreement below which the storeys on the map can still contradict the shadows. */
+const SHADOWS_FEW = 3.8;
 /** As far apart as shadows and storeys may be, in logarithm, when the shadows have only just enough photographs. */
 const APART = 0.2;
 /**
- * Shadows and storeys err on their own by a tenth each. When they are further apart than that explains and only the fewest
+ * Shadows and storeys err on their own by a tenth each. When they are further apart than that explains and only few
  * photographs back the shadows, one of the two is wrong and nothing tells which: in Marseille the heights came out 3.5 m off.
  * With more photographs the shadows have held against the storeys, as in Paris.
  */
-export const contradicted = (photos: number, shadows: number | null, floors: number | null) =>
-  photos <= SHADOWS_NEEDED && shadows != null && floors != null && Math.abs(Math.log(shadows / floors)) > APART;
+export const contradicted = (agree: number, shadows: number | null, floors: number | null) =>
+  agree < SHADOWS_FEW && shadows != null && floors != null && Math.abs(Math.log(shadows / floors)) > APART;
 /** Plates disagree by up to a fifth on their own; a sun this far off is another day's. */
 const WRONG_DATE = 1.35;
 const SAME_PHOTO = 0.95;
@@ -1023,49 +1031,69 @@ const LOG_FROM = Math.log(2.5);
 const LOG_STEP = 0.12;
 const BINS = 34;
 
+/** Places tried for the edges of the bins: with one only, moving every height by 3% was enough to change a verdict. */
+const PLACINGS = 4;
+
+export type Binned = { mean: Float64Array; error: Float64Array; use: boolean[]; from: number };
+
 /** Best smooth step from dark to bright through binned means: level, jump, place, width. */
-export function fitStep(mean: Float64Array, error: Float64Array, use: boolean[]) {
-  const x = Array.from({ length: mean.length }, (_, i) => LOG_FROM + (i + 0.5) * LOG_STEP);
-  let flat = Infinity;
-  {
+export const fitStep = (mean: Float64Array, error: Float64Array, use: boolean[]) => fitSteps([{ mean, error, use, from: LOG_FROM }]);
+
+/** The one step that fits best, on average, the same measures binned in several ways. */
+export function fitSteps(all: Binned[]) {
+  let flat = 0;
+  for (const { mean, error, use } of all) {
     let [s, n] = [0, 0];
     use.forEach((u, i) => u && ((s += mean[i]! / error[i]! ** 2), (n += 1 / error[i]! ** 2)));
     const m = s / Math.max(1e-9, n);
-    flat = use.reduce((c, u, i) => c + (u ? 2 * (Math.sqrt(1 + ((mean[i]! - m) / error[i]!) ** 2) - 1) : 0), 0);
+    flat += use.reduce((c, u, i) => c + (u ? 2 * (Math.sqrt(1 + ((mean[i]! - m) / error[i]!) ** 2) - 1) : 0), 0) / all.length;
   }
+  const xs = all.map(({ mean, from }) => Array.from({ length: mean.length }, (_, i) => from + (i + 0.5) * LOG_STEP));
+  /** Cost and jump of one step on one binning; null where the ground does not brighten. */
+  const fitted = ({ mean, error, use }: Binned, x: number[], place: number, width: number) => {
+    let [a, b] = [0, 0];
+    let w = use.map((u, i) => (u ? 1 / error[i]! ** 2 : 0));
+    let cost = 0;
+    const t = x.map((v) => 1 / (1 + Math.exp(-(v - place) / width)));
+    for (let it = 0; it < 4; it++) {
+      let [s0, s1, s2, r0, r1] = [0, 0, 0, 0, 0];
+      w.forEach((q, i) => {
+        s0 += q;
+        s1 += q * t[i]!;
+        s2 += q * t[i]! * t[i]!;
+        r0 += q * mean[i]!;
+        r1 += q * t[i]! * mean[i]!;
+      });
+      const d = s0 * s2 - s1 * s1;
+      if (Math.abs(d) < 1e-9) break;
+      b = (r1 * s0 - r0 * s1) / d;
+      a = (r0 - b * s1) / s0;
+      cost = 0;
+      w = use.map((u, i) => {
+        if (!u) return 0;
+        const z = (mean[i]! - a - b * t[i]!) / error[i]!;
+        cost += 2 * (Math.sqrt(1 + z * z) - 1);
+        return 1 / error[i]! ** 2 / Math.sqrt(1 + z * z);
+      });
+    }
+    return b > 0 ? { cost, jump: b } : null;
+  };
   let best = { cost: Infinity, place: 0, width: 0, jump: 0 };
   const costs: { place: number; cost: number }[] = [];
+  const tried: { place: number; width: number; cost: number; jump: number }[] = [];
   for (let place = Math.log(4); place <= Math.log(75); place += 0.02) {
     let here = Infinity;
     for (const width of [0.03, 0.06, 0.1, 0.15, 0.22, 0.32, 0.45]) {
-      let [a, b] = [0, 0];
-      let w = use.map((u, i) => (u ? 1 / error[i]! ** 2 : 0));
-      let cost = 0;
-      const t = x.map((v) => 1 / (1 + Math.exp(-(v - place) / width)));
-      for (let it = 0; it < 4; it++) {
-        let [s0, s1, s2, r0, r1] = [0, 0, 0, 0, 0];
-        w.forEach((q, i) => {
-          s0 += q;
-          s1 += q * t[i]!;
-          s2 += q * t[i]! * t[i]!;
-          r0 += q * mean[i]!;
-          r1 += q * t[i]! * mean[i]!;
-        });
-        const d = s0 * s2 - s1 * s1;
-        if (Math.abs(d) < 1e-9) break;
-        b = (r1 * s0 - r0 * s1) / d;
-        a = (r0 - b * s1) / s0;
-        cost = 0;
-        w = use.map((u, i) => {
-          if (!u) return 0;
-          const z = (mean[i]! - a - b * t[i]!) / error[i]!;
-          cost += 2 * (Math.sqrt(1 + z * z) - 1);
-          return 1 / error[i]! ** 2 / Math.sqrt(1 + z * z);
-        });
+      let [cost, jump] = [0, 0];
+      for (let k = 0; k < all.length && cost < Infinity; k++) {
+        const one = fitted(all[k]!, xs[k]!, place, width);
+        cost += one ? one.cost / all.length : Infinity;
+        jump += one ? one.jump / all.length : 0;
       }
-      if (b <= 0) continue;
+      if (cost === Infinity) continue;
       here = Math.min(here, cost);
-      if (cost < best.cost) best = { cost, place, width, jump: b };
+      tried.push({ place, width, cost, jump });
+      if (cost < best.cost) best = { cost, place, width, jump };
     }
     costs.push({ place, cost: here });
   }
@@ -1073,11 +1101,25 @@ export function fitStep(mean: Float64Array, error: Float64Array, use: boolean[])
   // Places that fit almost as well give the error.
   const near = costs.filter((c) => c.cost < best.cost + 2);
   const error1 = Math.max(0.01, (near[near.length - 1]!.place - near[0]!.place) / 2);
-  return { place: best.place, width: best.width, jump: best.jump, gain: flat - best.cost, error: error1 };
+  // Steps that fit alike share the answer by how well they do: picking one made it leap from a width to the next.
+  let [s, place, width, jump] = [0, 0, 0, 0];
+  for (const one of tried) {
+    if (Math.abs(one.place - best.place) > 0.21) continue;
+    const e = Math.exp((best.cost - one.cost) / 2);
+    s += e;
+    place += e * one.place;
+    width += e * Math.log(one.width);
+    jump += e * one.jump;
+  }
+  return { place: place / s, width: Math.exp(width / s), jump: jump / s, gain: flat - best.cost, error: error1 };
 }
 
+/** How finely the tallies are kept: every placing of the bins is a sum of these. */
+export const FINE_STEP = LOG_STEP / PLACINGS;
+export const FINE = BINS * PLACINGS + PLACINGS - 1;
+
 type Tally = { hour: number; azimuth: number; altitude: number; n: Float64Array; sum: Float64Array; sq: Float64Array };
-const FAR = 24;
+const FAR = 144;
 
 /**
  * Ground brightness of one plate, sorted by the factor at which the shadows reach it and by how near the shadow of a
@@ -1106,14 +1148,14 @@ function shadowTallies(light: Float32Array, ground: Ground, lx: number, ly: numb
     const tan = Math.tan(sun.altitude);
     const mine = reachOf(known, gw, gh, cells, sun.azimuth, 110);
     const other = reachOf(unknown, gw, gh, cells, sun.azimuth, 110);
-    const n = new Float64Array(BINS * FAR);
-    const sum = new Float64Array(BINS * FAR);
-    const sq = new Float64Array(BINS * FAR);
+    const n = new Float64Array(FINE * FAR);
+    const sum = new Float64Array(FINE * FAR);
+    const sq = new Float64Array(FINE * FAR);
     for (let c = 0; c < cells.length; c++) {
       if (mine[c]! > 1e5) continue;
-      const b = Math.floor((Math.log(mine[c]! * tan) - LOG_FROM) / LOG_STEP);
-      if (b < 0 || b >= BINS) continue;
-      const f = clamp(Math.floor((Math.log(other[c]! * tan) - LOG_FROM) / (LOG_STEP * 1.5)), 0, FAR - 1) * BINS + b;
+      const b = Math.floor((Math.log(mine[c]! * tan) - LOG_FROM) / FINE_STEP);
+      if (b < 0 || b >= FINE) continue;
+      const f = clamp(Math.floor((Math.log(other[c]! * tan) - LOG_FROM) / FINE_STEP), 0, FAR - 1) * FINE + b;
       n[f]!++;
       sum[f]! += clear[c]!;
       sq[f]! += clear[c]! ** 2;
@@ -1123,43 +1165,87 @@ function shadowTallies(light: Float32Array, ground: Ground, lx: number, ly: numb
   return out;
 }
 
+/** The fine tallies gathered into bins whose edges start `k` fine steps on. */
+export function binned(n: Float64Array, sum: Float64Array, sq: Float64Array, k: number): Binned {
+  const [mean, error, use] = [new Float64Array(BINS), new Float64Array(BINS), new Array<boolean>(BINS)];
+  for (let i = 0; i < BINS; i++) {
+    let [m, s, q] = [0, 0, 0];
+    for (let b = k + i * PLACINGS; b < k + (i + 1) * PLACINGS; b++) {
+      m += n[b]!;
+      s += sum[b]!;
+      q += sq[b]!;
+    }
+    mean[i] = s / Math.max(1, m);
+    error[i] = Math.sqrt(Math.max(1e-3, q / Math.max(1, m) - mean[i]! ** 2) / Math.max(1, m / 12)) + 0.02;
+    use[i] = m > 40;
+  }
+  return { mean, error, use, from: LOG_FROM + k * FINE_STEP };
+}
+
 /** Where the ground turns from dark to bright, leaving out what an unmeasured building could shade. */
 function shadowStep(tallies: Tally[], guess: number | null): (ShadowStep & { gain: number }) | null {
   let best: (ShadowStep & { gain: number }) | null = null;
-  const from = Math.ceil((Math.log(1.4 * (guess ?? 18)) - LOG_FROM) / (LOG_STEP * 1.5));
+  const from = Math.ceil((Math.log(1.4 * (guess ?? 18)) - LOG_FROM) / FINE_STEP);
   for (const t of tallies) {
-    const n = new Float64Array(BINS);
-    const sum = new Float64Array(BINS);
-    const sq = new Float64Array(BINS);
-    for (let f = clamp(from, 0, FAR - 1); f < FAR; f++) for (let b = 0; b < BINS; b++) {
-      n[b]! += t.n[f * BINS + b]!;
-      sum[b]! += t.sum[f * BINS + b]!;
-      sq[b]! += t.sq[f * BINS + b]!;
+    const n = new Float64Array(FINE);
+    const sum = new Float64Array(FINE);
+    const sq = new Float64Array(FINE);
+    for (let f = clamp(from, 0, FAR - 1); f < FAR; f++) for (let b = 0; b < FINE; b++) {
+      n[b]! += t.n[f * FINE + b]!;
+      sum[b]! += t.sum[f * FINE + b]!;
+      sq[b]! += t.sq[f * FINE + b]!;
     }
-    const mean = sum.map((s, i) => s / Math.max(1, n[i]!));
-    const error = mean.map((m, i) => Math.sqrt(Math.max(1e-3, sq[i]! / Math.max(1, n[i]!) - m * m) / Math.max(1, n[i]! / 12)) + 0.02);
-    const fit = fitStep(mean, error, [...n].map((v) => v > 40));
+    const fit = fitSteps(Array.from({ length: PLACINGS }, (_, k) => binned(n, sum, sq, k)));
     if (fit && (!best || fit.gain > best.gain)) best = { scale: Math.exp(fit.place), error: fit.error, jump: fit.jump, width: fit.width, hour: t.hour, azimuth: t.azimuth, altitude: t.altitude, gain: fit.gain };
   }
   return best;
 }
 
-/** The value most plates agree on, in logarithm: every plate votes with its weight for its neighbours within reach. */
-export function consensus(values: { v: number; w: number }[], reach = 0.12) {
-  let best = { at: 0, weight: 0, members: [] as number[] };
-  for (const one of values) {
-    const members = values.flatMap((o, i) => (Math.abs(Math.log(o.v / one.v)) <= reach ? [i] : []));
-    const weight = members.reduce((s, i) => s + values[i]!.w, 0);
-    if (weight > best.weight) best = { at: Math.exp(members.reduce((s, i) => s + values[i]!.w * Math.log(values[i]!.v), 0) / weight), weight, members };
+const ramp = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+
+/** How much a plate's shadow edge is worth, from 0 to 1: sharp, marked, and standing out of the noise. */
+export const edgeQuality = (s: { width: number; jump: number; gain: number } | null) =>
+  !s ? 0 : ramp(0.5 + Math.log(0.1817 / s.width) / 0.4) * ramp(0.5 + Math.log(Math.max(1e-3, s.jump) / 0.3) / 0.55) * ramp(0.5 + Math.log(Math.max(1e-3, s.gain) / 25) / 0.55);
+
+/** Logarithm beyond which two plates say different things; within it they agree less and less. */
+const AGREE_REACH = 0.24;
+
+export type Vote = { at: number; agree: number; read: number; shares: number[] };
+
+/**
+ * The value most plates agree on. Every one votes with its weight `w` for what is near its own value, the less the farther.
+ * `agree` counts the photographs behind the winner and `read` all that can be read, by quality; `shares` is each one's part.
+ */
+export function agreement(values: { v: number; w: number; quality: number; photo: number }[]): Vote {
+  const x = values.map((o) => Math.log(Math.max(1e-6, o.v)));
+  const near = (i: number, m: number) => {
+    const u = Math.abs(x[i]! - m) / AGREE_REACH;
+    return u >= 1 ? 0 : (1 - u * u) ** 2;
+  };
+  const read = values.reduce((s, o) => s + o.quality, 0);
+  let best = { m: 0, weight: 0 };
+  for (let m = Math.log(4); m <= Math.log(75); m += 0.005) {
+    const weight = values.reduce((s, o, i) => s + o.w * o.quality * near(i, m), 0);
+    if (weight > best.weight) best = { m, weight };
   }
-  return best;
+  if (!best.weight) return { at: 0, agree: 0, read, shares: values.map(() => 0) };
+  const at = Math.exp(values.reduce((s, o, i) => s + o.w * o.quality * near(i, best.m) * x[i]!, 0) / best.weight);
+  const shares = values.map((o, i) => o.quality * near(i, best.m));
+  // One photograph under two dates is one.
+  const photos = new Map<number, number>();
+  values.forEach((o, i) => photos.set(o.photo, Math.max(photos.get(o.photo) ?? 0, shares[i]!)));
+  return { at, agree: [...photos.values()].reduce((s, v) => s + v, 0), read, shares };
 }
+
+/** Whether enough photographs, and enough of those that can be read, say the same. */
+export const enoughAgree = (vote: { agree: number; read: number }) => vote.agree >= SHADOWS_NEEDED && vote.agree >= SHADOWS_SHARE * vote.read;
 
 const failure = (input: StereoInput, reason: string): StereoResult => ({ heights: [], plates: input.plates.map((p) => ({ key: p.key, date: p.date, leanX: 0, leanZ: 0, shiftX: 0, shiftZ: 0, found: 0, ratio: null, state: "senza bordo", twin: null, step: null })), scale: null, shadowScale: null, floorScale: null, floorCount: 0, clear: 0, sound: false, placed: false, borrowed: false, agree: 0, scatter: 0, opening: 0, reason });
 
-export type ShadowScale = { at: number; members: number[]; scatter: number; readable: number; steps: ReturnType<typeof shadowStep>[] };
+export type ShadowScale = Vote & { scatter: number; steps: ReturnType<typeof shadowStep>[] };
 
-const readable = (s: ReturnType<typeof shadowStep>) => !!s && s.width <= 0.16 && s.jump >= 0.3 && s.gain > 25;
+/** Part in the vote from which a plate is said to be used, or to have an edge at all. */
+const COUNTS = 0.25;
 
 /** The common factor of the heights, from where the ground of every plate turns from dark to bright. */
 export function shadowScale(input: Omit<StereoInput, "plates"> & { plates: { date: string | null; lum: Float32Array | Uint8Array; seen?: Uint8Array }[] }, heightOf: (index: number) => number | null, g: Geometry, twins: number[], onStep: (text: string, share: number) => void = () => undefined): ShadowScale {
@@ -1208,20 +1294,18 @@ export function shadowScale(input: Omit<StereoInput, "plates"> & { plates: { dat
   });
   let guess: number | null = null;
   let steps: (ReturnType<typeof shadowStep>)[] = [];
-  let kept = { at: 0, weight: 0, members: [] as number[] };
+  let vote: Vote = { at: 0, agree: 0, read: 0, shares: [] };
   const tallies = plates.map((plate, i) => {
     onStep(`Leggo le ombre (${i + 1} di ${plates.length})`, 0.78 + (0.21 * i) / plates.length);
     return plate.date ? shadowTallies(lights[i]!, ground, g.lx[i]!, g.ly[i]!, plate.date, lat, lon) : [];
   });
   for (let round = 0; round < 3; round++) {
     steps = tallies.map((t) => shadowStep(t, guess));
-    const index = steps.flatMap((s, i) => (readable(s) ? [i] : []));
-    const vote = consensus(index.map((i) => ({ v: steps[i]!.scale, w: Math.sqrt(steps[i]!.gain) * (twins[i]! >= 0 || twins.includes(i) ? 0.5 : 1) })));
-    kept = { ...vote, members: vote.members.map((m) => index[m]!) };
-    if (kept.members.length) guess = kept.at;
+    vote = agreement(steps.map((s, i) => ({ v: s?.scale ?? 1, w: Math.sqrt(Math.max(0, s?.gain ?? 0)) * (twins[i]! >= 0 || twins.includes(i) ? 0.5 : 1), quality: edgeQuality(s), photo: twins[i]! < 0 ? i : twins[i]! })));
+    if (vote.at) guess = vote.at;
   }
-  const scatter = kept.members.length ? Math.max(...kept.members.map((i) => Math.abs(Math.log(steps[i]!.scale / kept.at)))) : 0;
-  return { at: kept.at, members: kept.members, scatter, readable: steps.filter(readable).length, steps };
+  const scatter = vote.shares.reduce((most, share, i) => (share >= COUNTS ? Math.max(most, Math.abs(Math.log(steps[i]!.scale / vote.at))) : most), 0);
+  return { ...vote, scatter, steps };
 }
 
 /** Least share of the square a photograph must fill to be read on its own, and metres left out along the seam. */
@@ -1406,17 +1490,16 @@ function compare(input: StereoInput, onStep: (text: string, share: number) => vo
     const q = byIndex.get(index);
     return q != null && picks[q]!.sure ? picks[q]!.rel : null;
   }, full, twins, onStep);
-  const members = new Set(shade.members);
-  const photos = new Set(shade.members.map((i) => at[i]!)).size;
-  const agreed = photos >= SHADOWS_NEEDED && photos >= shade.readable / 2;
-  const fromShadows = agreed ? shade.at / SHADOW_SHORTFALL : null;
+  const photos = new Set(shade.shares.flatMap((share, i) => (share >= COUNTS ? [at[i]!] : []))).size;
+  const legible = shade.steps.filter((s) => edgeQuality(s) >= 0.5).length;
+  const fromShadows = enoughAgree(shade) ? shade.at / SHADOW_SHORTFALL : null;
   const told = roofs.flatMap((roof, q) => {
     const storeys = input.footprints[roof.index]!.storeys ?? 0;
     return storeys >= 2 && picks[q]!.sure && picks[q]!.rel > 0.2 ? [storeysHeight(storeys) / picks[q]!.rel] : [];
   });
   const fromFloors = told.length >= FLOORS_NEEDED ? quantile(told, 0.5) : null;
   const scale = fromShadows != null && fromFloors != null ? Math.sqrt(fromShadows * fromFloors) : (fromShadows ?? fromFloors);
-  const doubted = contradicted(photos, fromShadows, fromFloors);
+  const doubted = contradicted(shade.agree, fromShadows, fromFloors);
   const clear = picks.filter((p) => p.sure).length / picks.length;
   let opening = 0;
   for (let a = 0; a < own.length; a++) for (let b = a + 1; b < own.length; b++) opening = Math.max(opening, Math.hypot(g.lx[a]! - g.lx[b]!, g.ly[a]! - g.ly[b]!));
@@ -1437,7 +1520,7 @@ function compare(input: StereoInput, onStep: (text: string, share: number) => vo
     plates: views.map((plate, i) => {
       const s = shade.steps[i] ?? null;
       const ratio = s && shade.at ? s.scale / shade.at : null;
-      const state: StereoPlateRead["state"] = !plate.date ? "senza data" : !readable(s) ? "senza bordo" : members.has(i) ? "usata" : ratio! < 1 ? "lunga" : ratio! < WRONG_DATE ? "discorde" : "data";
+      const state: StereoPlateRead["state"] = !plate.date ? "senza data" : edgeQuality(s) < COUNTS ? "senza bordo" : shade.shares[i]! >= COUNTS ? "usata" : ratio! < 1 ? "lunga" : ratio! < WRONG_DATE ? "discorde" : "data";
       const twin = twins[i]! >= 0 ? twins[i]! : twins.indexOf(i);
       return { key: plate.key, date: plate.date, ...(plate.seen ? { part: plate.part, covers: plate.covers, seam: plate.seam } : {}), leanX: full.lx[i]! / metre, leanZ: full.ly[i]! / metre, shiftX: full.sx[i]!, shiftZ: full.sy[i]!, found: shares[at[i]!]!, ratio, state, twin: twin >= 0 ? views[twin]!.key : null, step: s && { scale: s.scale, error: s.error, jump: s.jump, width: s.width, hour: s.hour, azimuth: s.azimuth, altitude: s.altitude } };
     }),
@@ -1460,9 +1543,9 @@ function compare(input: StereoInput, onStep: (text: string, share: number) => vo
         : !enough
           ? `Ci sono solo tre fotografie diverse: bastano per rimettere a posto il suolo, non per misurare le altezze.`
         : fromShadows == null
-          ? `${shade.readable < 3 ? `Solo ${shade.readable} riprese hanno ombre che finiscono per terra` : "Le ombre delle riprese non sono d'accordo fra loro"}: le proporzioni fra gli edifici sono buone, la misura in metri no.`
+          ? `${legible < 3 ? `${legible === 0 ? "Nessuna ripresa ha" : legible === 1 ? "Una sola ripresa ha" : "Solo due riprese hanno"} ombre che finiscono per terra` : "Le ombre delle riprese non sono d'accordo fra loro"}: le proporzioni fra gli edifici sono buone, la misura in metri no.`
           : doubted
-            ? `Le ombre danno un edificio mediano di ${fromShadows.toFixed(0)} m, i piani sulla mappa di ${fromFloors!.toFixed(0)}, e solo ${photos} fotografie concordano sulle ombre: non si può dire chi sbaglia, e le altezze non sono affidabili.`
+            ? `Le ombre danno un edificio mediano di ${fromShadows.toFixed(0)} m, i piani sulla mappa di ${fromFloors!.toFixed(0)}, e le fotografie che concordano sulle ombre sono troppo poche, o concordano solo in parte: non si può dire chi sbaglia, e le altezze non sono affidabili.`
             : null,
   };
 }

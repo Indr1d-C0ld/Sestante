@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { contradicted, consensus, fitStep, FOUND_NEEDED, groundTilt, reachOf, likeness, SHADOW_SHORTFALL, stereoHeights, storeysHeight, wholePlate, withStoreys, type StereoInput } from "../src/vision/stereo.ts";
+import { agreement, binned, contradicted, edgeQuality, enoughAgree, FINE, FINE_STEP, fitStep, fitSteps, FOUND_NEEDED, groundTilt, reachOf, likeness, SHADOW_SHORTFALL, stereoHeights, storeysHeight, wholePlate, withStoreys, type StereoInput } from "../src/vision/stereo.ts";
 import { CELL, footprints, HOUSES, LAT, LON, middle, N, photograph, SHOTS, speckle } from "./town.ts";
 
 let made: ReturnType<typeof stereoHeights> | null = null;
@@ -85,10 +85,63 @@ test("il gradino fra buio e luce si trova anche con una classe rovinata", () => 
   assert.ok(Math.abs(step.jump - 1) < 0.15);
 });
 
+test("spostare di poco l'unità delle altezze non sposta il bordo dell'ombra", () => {
+  // The same noisy ground, its distances all multiplied by up to 6%: read with one placing of the bins, and with four.
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const [one, four]: [number[], number[]] = [[], []];
+  for (let town = 0; town < 12; town++) {
+    const edge = Math.log(12 + town);
+    const ground = Array.from({ length: 2600 }, () => {
+      const x = Math.log(2.5) + random() * 4;
+      return { x, v: (x > edge ? 0.35 : -0.35) + (random() + random() + random() - 1.5) * 1.6 };
+    });
+    const read = [0, 0.015, 0.03, 0.045, 0.06].map((move) => {
+      const [n, sum, sq] = [new Float64Array(FINE), new Float64Array(FINE), new Float64Array(FINE)];
+      for (const { x, v } of ground) {
+        const b = Math.floor((x + move - Math.log(2.5)) / FINE_STEP);
+        if (b < 0 || b >= FINE) continue;
+        n[b]!++;
+        sum[b]! += v;
+        sq[b]! += v * v;
+      }
+      const placings = [0, 1, 2, 3].map((k) => binned(n, sum, sq, k));
+      return [fitSteps(placings.slice(0, 1))!.place - move, fitSteps(placings)!.place - move] as const;
+    });
+    const spread = (which: 0 | 1) => Math.max(...read.map((r) => r[which])) - Math.min(...read.map((r) => r[which]));
+    one.push(spread(0));
+    four.push(spread(1));
+    assert.ok(Math.abs(read[0]![1] - edge) < 0.08, `bordo ${Math.exp(read[0]![1])} invece di ${Math.exp(edge)}`);
+  }
+  const mean = (v: number[]) => v.reduce((s, x) => s + x, 0) / v.length;
+  assert.ok(mean(four) < mean(one) * 0.75, `scarto ${mean(four)} con quattro, ${mean(one)} con una`);
+});
+
 test("la maggioranza delle riprese decide la misura, una data sbagliata resta fuori", () => {
-  const vote = consensus([15, 15.6, 14.8, 26].map((v) => ({ v, w: 1 })));
-  assert.deepEqual(vote.members, [0, 1, 2]);
+  const vote = agreement([15, 15.6, 14.8, 26].map((v, photo) => ({ v, w: 1, quality: 1, photo })));
+  assert.equal(vote.shares[3], 0);
+  assert.ok(vote.agree > 2.8 && vote.agree <= 3, `${vote.agree}`);
   assert.ok(Math.abs(vote.at - 15.13) < 0.1);
+  assert.ok(enoughAgree(vote));
+  // The same photograph under two dates counts once.
+  assert.ok(!enoughAgree(agreement([15, 15.1, 26].map((v, i) => ({ v, w: 1, quality: 1, photo: i === 1 ? 0 : i })))));
+});
+
+test("una ripresa conta per gradi: nessuna passa da niente a tutto", () => {
+  const edge = { width: 0.1, jump: 1, gain: 300 };
+  assert.equal(edgeQuality(edge), 1);
+  assert.equal(edgeQuality(null), 0);
+  assert.equal(edgeQuality({ ...edge, width: 0.32 }), 0);
+  assert.ok(Math.abs(edgeQuality({ ...edge, width: 0.1817 }) - 0.5) < 1e-9);
+  // A tenth more blur, or a value a hundredth away, changes little.
+  let last = 1;
+  for (let width = 0.1; width < 0.35; width *= 1.02) {
+    const now = edgeQuality({ ...edge, width });
+    assert.ok(last - now >= 0 && last - now < 0.08, `${width}: ${last} → ${now}`);
+    last = now;
+  }
+  const agree = (v: number) => agreement([15, 15, v].map((q, photo) => ({ v: q, w: 1, quality: 1, photo }))).agree;
+  for (let v = 15; v < 22; v *= 1.01) assert.ok(Math.abs(agree(v) - agree(v * 1.01)) < 0.12, `${v}`);
 });
 
 test("coi piani sulla mappa vale la media delle due letture, e il disaccordo allarga il margine", () => {
