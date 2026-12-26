@@ -960,17 +960,22 @@ Gli altri otto centri (Aix-en-Provence, Amiens, Le Mans, Limoges, Metz, Orléans
 
 Nelle venti città già misurate e accettate prima e dopo la media resta quasi uguale, da 1,76 a 1,73 m: migliorano di più Nizza (da 1,33 a 1,00) e Bristol (da 2,93 a 2,72), peggiorano di 6 o 7 cm Tolosa, Nantes e Tolone. Il calcolo dura circa un quinto in più.
 
-**Perché Perpignan sbaglia.** Le proporzioni fra gli edifici sono buone: con la scala giusta l'errore sarebbe di 0,9 m. Sono le ombre a dare una misura troppo alta: un edificio mediano di 19,4 m, contro i 15,3 dei piani e i 14,7 del laser. **Il perché non si sa ancora.** Qui c'era scritto che probabilmente erano gli alberi, presi per edifici: la prova l'ha smentito. Lasciando fuori il suolo vicino a ciò che sporge dal terreno e non è sulla mappa, riconosciuto col laser, la misura data dalle ombre cambia così:
+**Perché Perpignan sbaglia.** Le proporzioni fra gli edifici sono buone: con la scala giusta l'errore sarebbe di 0,9 m. Sono le ombre a dare una misura troppo alta: un edificio mediano di 19,4 m, contro i 15,3 dei piani e i 14,7 del laser. **Non c'è un difetto unico.** Le ombre sono state rilette partendo dalla superficie vera del laser e togliendo un'informazione alla volta, fino a ciò che sa il programma. I valori sono la misura delle ombre divisa per quella vera, prima della taratura:
 
-| Suolo lasciato fuori a Perpignan | Edificio mediano secondo le ombre |
-| --- | --- |
-| Niente | 19,4 m |
-| Vicino agli alberi | 20,2 m |
-| Vicino agli altri corpi | 18,7 m |
-| Vicino a tutti e due | 18,1 m |
-| *Misura del laser* | *14,7 m* |
+| Passaggio | Perpignan | Altre città | Eccesso |
+| --- | --- | --- | --- |
+| Superficie completa del laser | 1,10 | 0,96 (27 città) | +14% |
+| Tolto ciò che manca sulla mappa | × 1,10 | × 1,03 (12 città) | +7% |
+| Tetti ridotti a blocchi | × 0,92 | × 0,90 (12 città) | +2% |
 
-Senza gli alberi va peggio, e anche togliendo tutto resta un quarto di troppo. Nemmeno la carta delle chiome, che non richiede un laser, serve: l'errore scende da 2,6 a 2,4 m, ma scende altrettanto se la si sposta apposta di 150 m.
+Sono errori come quelli delle altre città, che qui vanno nello stesso verso e si sommano. Le ombre danno così il 32% di troppo; i piani della mappa, quasi giusti, lo dimezzano, e resta il 17%. **Il primo eccesso, il più grande, non ha una spiegazione.** È distribuito su tutto il riquadro, e anche Tolosa e Clermont-Ferrand leggono 1,11 e 1,13.
+
+Cosa è stato escluso:
+- **gli alberi**, che qui erano indicati come causa probabile: lasciando fuori il suolo vicino a loro la misura sale ancora, da 19,4 a 20,2 m. Usare la carta delle chiome porta l'errore da 2,6 a 2,4 m, ma lo fa anche se la si sposta apposta di 150 m;
+- **la pendenza del terreno** (1,11 invece di 1,10), **le foto appoggiate male** e **le strade strette**;
+- **gli edifici mancanti sulla mappa**, l'1,8% dell'area costruita, e **i fronti strada più alti del resto dell'edificio**, che spiegano circa il 2%.
+
+**Il limite è la lettura delle ombre.** Anche conoscendo la superficie vera, da una città all'altra la misura varia di circa l'8%. Inoltre la fine dell'ombra appare 2–3 m troppo lontana, e col sole alto dell'estate, quando le ombre sono corte, pesa di più. Sottrarre quella distanza non aiuta: con le altezze trovate dal programma le città si disperdono di più. Una correzione fatta su misura per Perpignan si adatterebbe a un caso solo, quindi non c'è.
 
 **Foto doppie e date sbagliate.** L'archivio pubblica a volte la stessa fotografia con due date. Ad Anversa quella del 28 giugno 2018 è la stessa del 15 settembre 2016, a Nizza quella del 10 agosto 2018 è la stessa del 27 agosto 2015. Le ombre dicono quale data è vera: ad Anversa, col sole di fine giugno, gli edifici dovrebbero essere alti 1,8 volte tanto. La scheda lo segnala.
 
