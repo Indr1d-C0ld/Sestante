@@ -901,6 +901,25 @@ Negli altri cinque (Amsterdam, Basilea, Birmingham, Ginevra, Manchester) le alte
 
 **Nel programma vero**, sugli edifici che cambiano altezza e misurando dal suolo al colmo: a Lione l'errore tipico passa da 6,3 a 1,3 m (384 edifici), a Parigi da 1,6 a 2,3 m (287). A Parigi quindi **peggiora**: i piani della mappa erano già buoni, e senza un laser il programma non può accorgersene. Un pulsante rimette le altezze di prima.
 
+**Conviene applicarle?** Quasi sempre, dove il metodo si dichiara affidabile. In ventiquattro centri l'errore tipico è stato misurato prima e dopo, sugli stessi edifici: **scende in ventuno**, in media da 2,8 a 1,9 m. Lione, Parigi, Londra e Nizza non sono nel conto, perché lì le altezze di partenza non erano stime: nelle prime tre era già stato applicato il laser, e a Nizza sono così precise che devono venire da un rilievo.
+
+| Centro di | Prima | Dopo | | Centro di | Prima | Dopo |
+| --- | --- | --- | --- | --- | --- | --- |
+| Sheffield | 5,4 m | 2,1 m | | Rennes | 2,6 m | 1,8 m |
+| Tolone | 4,4 m | 3,0 m | | Reims | 2,5 m | 1,4 m |
+| Gand | 4,0 m | 1,5 m | | Strasburgo | 2,4 m | 1,4 m |
+| Anversa | 3,8 m | 1,9 m | | Grenoble | 2,4 m | 1,1 m |
+| Lovanio | 3,7 m | 2,1 m | | Saint-Étienne | 2,4 m | 2,1 m |
+| Bruges | 3,2 m | 1,4 m | | Rouen | 2,4 m | 1,4 m |
+| Mulhouse | 3,1 m | 2,1 m | | Caen | 2,3 m | 1,4 m |
+| Lilla | 3,0 m | 1,6 m | | Clermont-Ferrand | 2,3 m | 2,0 m |
+| Le Havre | 2,9 m | 2,7 m | | Besançon | 2,1 m | 1,7 m |
+| Bristol | 2,8 m | 2,7 m | | Tolosa | 1,8 m | 1,4 m |
+| Bordeaux | 2,7 m | 1,6 m | | Nantes | 1,6 m | **1,8 m** |
+| Perpignan | 1,8 m | **2,6 m** | | Brest | 1,5 m | **1,5 m** |
+
+Tolone, che più avanti risulta fra le sbagliate perché fa peggio di edifici tutti uguali, migliora comunque: quell'altezza unica, nella realtà, non la conosce nessuno. Le altezze di prima arrivano al colmo e quelle nuove a metà tetto; togliendo a quelle di prima 1,2 o 2 m, per confrontarle alla pari, i centri che migliorano restano ventuno, ma peggiora Clermont-Ferrand al posto di Nantes.
+
 **Quando si rifiuta.** Il metodo giudica sé stesso senza il laser, e in otto di queste ventitré città non lascia applicare le altezze (il suolo può andare al suo posto lo stesso):
 - **meno dell'80% di tetti netti** (Leeds, Manchester, Basilea): edifici a gradoni, o riprese prese tutte dallo stesso lato. Con quattro riprese di Parigi quasi parallele i tetti netti erano il 39% e l'errore 10 m;
 - **riprese che non concordano sulle ombre** (Amsterdam, Birmingham, Ginevra). I piani da soli non bastano a dare i metri;

@@ -142,7 +142,7 @@ export function StereoTab({ engine, expedition, versions, plateCache, rereadCtx,
           )}
           {summary.sound && changes.length > 0 && (
             <p className="small">
-              Rispetto a prima l'edificio tipico cambia di <b>{metres(middle(moved))}</b>. Le altezze scritte sulla mappa e quelle del laser restano. Dove la mappa dà i piani, l'altezza nuova è la media fra quelli e le riprese{summary.floorScale == null ? ", ma qui gli edifici coi piani sono troppo pochi e contano solo le riprese" : ""}. Se i piani della mappa sono già precisi, come a Parigi, il risultato può peggiorare: dove c'è un rilievo laser, confronta con quello.
+              Rispetto a prima l'edificio tipico cambia di <b>{metres(middle(moved))}</b>. Le altezze scritte sulla mappa e quelle del laser restano. Dove la mappa dà i piani, l'altezza nuova è la media fra quelli e le riprese{summary.floorScale == null ? ", ma qui gli edifici coi piani sono troppo pochi e contano solo le riprese" : ""}. Nelle prove col laser usarle ha ridotto l'errore in 21 centri su 24, in media da 2,8 a 1,9 m. Dove le altezze di prima sono già buone, come a Parigi, possono peggiorare: se c'è un rilievo laser, confronta con quello.
             </p>
           )}
           <table className="data">
@@ -163,7 +163,7 @@ export function StereoTab({ engine, expedition, versions, plateCache, rereadCtx,
               </tr>
             </tbody>
           </table>
-          <p className="small muted">{summary.shadowScale != null && summary.floorScale != null ? "Vale la media delle due. " : ""}Controllate col laser in otto città, ombre e piani sbagliano ciascuno di circa il 10%: è l'errore comune a tutte le altezze qui sopra.</p>
+          <p className="small muted">{summary.shadowScale != null && summary.floorScale != null ? "Vale la media delle due. " : ""}Controllate col laser in 28 centri, ombre e piani sbagliano ciascuno di circa il 10%, in qualche caso oltre il 20%: è l'errore comune a tutte le altezze qui sopra.</p>
           <table className="data">
             <thead>
               <tr>
