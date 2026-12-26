@@ -627,7 +627,8 @@ export function leanRoofs(group: THREE.Object3D, pieces: Piece[]) {
 
 export type BuildingGroup = { group: THREE.Group; walls: THREE.Mesh[]; roofs: THREE.Mesh[] };
 
-export function buildBuildings(buildings: Building[], csm: CSM | null, cell = 260): BuildingGroup {
+/** `distant` leaves out the parapets, which nobody sees from the next district. */
+export function buildBuildings(buildings: Building[], csm: CSM | null, cell = 260, distant = false): BuildingGroup {
   const buckets = new Map<string, { walls: Sink; roofs: Sink }>();
   const bucketOf = (x: number, z: number) => {
     const key = `${Math.floor(x / cell)}:${Math.floor(z / cell)}`;
@@ -703,7 +704,7 @@ export function buildBuildings(buildings: Building[], csm: CSM | null, cell = 26
       addFlatRoof(bucket.roofs, rings, eave, color, seed);
     }
     // Flat roofs read as flat slabs without a parapet.
-    if ((shape === "flat" || !shape) && building.height > 5 && style !== 3 && outer.length / 2 <= 48) {
+    if (!distant && (shape === "flat" || !shape) && building.height > 5 && style !== 3 && outer.length / 2 <= 48) {
       addWalls(bucket.walls, outer, eave, eave + 0.55, color, floorH, 4, seed, false, eave - 3);
     }
     bucket.roofs.stands.push({ x: c.x, z: c.z, h: building.height, start: roofStart, end: bucket.roofs.pos.length / 3 });

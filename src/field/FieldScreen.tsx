@@ -28,6 +28,7 @@ import { SourcesPanel } from "./SourcesPanel.tsx";
 import { PAVING_SOURCES, pavingName } from "../world/paving.ts";
 import { PROVENANCE_LEGEND } from "../world/shading.ts";
 import { JournalPanel } from "./Journal.tsx";
+import { loadAround } from "./around.ts";
 import { interpretPlate, loadField, readPlate, type Building, type FieldData } from "./load.ts";
 import { comesIn, gainOf, shouldMeasure } from "./autoAlign.ts";
 import { alignText, applyStereo, countPlates, measureStereo, metres, stereoNote, stereoPlates, stereoPoses } from "./stereoTools.ts";
@@ -254,7 +255,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
         return () => {
           if (Date.now() - last > 6000) {
             last = Date.now();
-            toast("Qui finisce la ripresa: oltre c'è solo il mosaico a bassa risoluzione. Vola col drone per guardarlo.");
+            toast("Qui finisce la ripresa: oltre c'è solo uno sfondo, con altezze in gran parte stimate. Vola col drone per guardarlo.");
           }
         };
       })();
@@ -860,6 +861,19 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
     },
     [addNote, toast, updateExpedition],
   );
+
+  // The city past the edge comes once the field can be walked, and only to those who want it.
+  const aroundFor = useRef<Engine | null>(null);
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!ready || !engine || !settings.around || aroundFor.current === engine) return;
+    aroundFor.current = engine;
+    loadAround(engine.data)
+      .then((around) => around && engine.setAround(around))
+      .catch(() => {
+        aroundFor.current = null;
+      });
+  }, [ready, settings.around]);
 
   // The first time a place opens, the plates are compared while the user walks; then the alignment is proposed.
   useEffect(() => {

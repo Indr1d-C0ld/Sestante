@@ -26,6 +26,7 @@ import { Sky } from "./sky.ts";
 import type { PavingMap, Underfoot } from "./paving.ts";
 import { pavingMap, Streets } from "./streets.ts";
 import { buildFarField, buildTerrain } from "./terrain.ts";
+import type { Around } from "../field/around.ts";
 import { GpuView } from "./gpu.ts";
 
 /** How a shot of the time travel leans, and its photographs when it is sewn. */
@@ -70,6 +71,9 @@ export type EngineHooks = {
   onStage?: () => void;
   onEdge?: () => void;
 };
+
+/** Pieces the city around is built and culled in. */
+const SLICES = 36;
 
 const TONE = { agx: 0, aces: 1, neutral: 2 } as const;
 
@@ -249,8 +253,7 @@ export class Engine {
     U.uGain.value = this.gainTexture;
     U.uClass.value = this.classTexture;
     if (data.far) {
-      const farTexture = canvasTexture(data.far.plate, 8);
-      U.uFarPlate.value = farTexture;
+      U.uFarPlate.value = this.farTexture = canvasTexture(data.far.plate, 8);
       U.uFarHalf.value = data.far.span / 2;
     } else U.uFarPlate.value = this.plateTexture;
 
@@ -373,9 +376,10 @@ export class Engine {
     const terrain = buildTerrain(data.terrain, csm);
     this.world.add(terrain);
     if (data.far) {
-      this.farMesh = buildFarField(data.far, data.terrain, data.projection.halfX, data.projection.halfZ, csm);
+      this.farMesh = buildFarField(data.far, data.terrain, this.farTexture!, csm);
       this.world.add(this.farMesh);
     }
+    this.buildAround();
     this.rebuildBuildings();
     this.rebuildMasses();
 
@@ -436,6 +440,66 @@ export class Engine {
       });
     }
     return out;
+  }
+
+  private around: Around | null = null;
+  private aroundGroup: THREE.Group | null = null;
+  private aroundCity: THREE.Group | null = null;
+  private farTexture: THREE.Texture | null = null;
+  private aroundTexture: THREE.Texture | null = null;
+  private aroundTimer = 0;
+
+  /** The city past the edge arrives once the field is open. It is only looked at: no collisions, measures or exports. */
+  setAround(around: Around) {
+    if (this.disposed) return;
+    this.around = around;
+    this.buildAround();
+    this.applyVisibility();
+  }
+
+  private buildAround() {
+    clearTimeout(this.aroundTimer);
+    const { around, data, csm } = this;
+    if (!around) return;
+    if (this.aroundGroup) {
+      this.world.remove(this.aroundGroup);
+      this.aroundGroup.traverse((child) => (child as THREE.Mesh).geometry?.dispose());
+    }
+    const group = (this.aroundGroup = new THREE.Group());
+    const { land } = around;
+    this.aroundTexture ??= canvasTexture(land.plate, 8);
+    group.add(buildFarField(land, data.terrain, this.aroundTexture, csm));
+    this.world.add(group);
+    // Switched off, the buildings go and the land stays: the horizon has made room for it.
+    const city = (this.aroundCity = new THREE.Group());
+    city.visible = this.settings.around;
+    group.add(city);
+    // The horizon now meets this ring's rim, and the roofs past the plate read its finer picture.
+    if (data.far && this.farMesh) {
+      this.world.remove(this.farMesh);
+      this.farMesh.geometry.dispose();
+      const { size, span, heights } = land;
+      this.farMesh = buildFarField(data.far, { size, spacing: span / (size - 1), heights, min: 0, max: 0 }, this.farTexture!, csm);
+      this.world.add(this.farMesh);
+    }
+    U.uFarPlate.value = this.aroundTexture;
+    U.uFarHalf.value = land.span / 2;
+    // Slices of the compass, one at a time: what is behind the eye is not drawn, and no frame waits for all of them.
+    const slices: Building[][] = Array.from({ length: SLICES }, () => []);
+    for (const b of around.buildings) slices[Math.floor((Math.atan2(b.rings[0]![1]!, b.rings[0]![0]!) / Math.PI + 1) * (SLICES / 2)) % SLICES]!.push(b);
+    let walls: THREE.Material | THREE.Material[] | null = null;
+    let roofs: THREE.Material | THREE.Material[] | null = null;
+    const next = () => {
+      const slice = slices.pop();
+      if (!slice || this.disposed) return;
+      const built = buildBuildings(slice, csm, 1e6, true);
+      for (const mesh of built.walls) mesh.material = walls ??= mesh.material;
+      for (const mesh of built.roofs) mesh.material = roofs ??= mesh.material;
+      for (const mesh of [...built.walls, ...built.roofs]) mesh.castShadow = mesh.receiveShadow = false;
+      city.add(built.group);
+      this.aroundTimer = window.setTimeout(next, 30);
+    };
+    this.aroundTimer = window.setTimeout(next, 30);
   }
 
   private rebuildBuildings() {
@@ -686,6 +750,8 @@ export class Engine {
     if (this.fenceMesh) this.fenceMesh.visible = s.showFences;
     if (this.waterMesh) this.waterMesh.visible = s.showWater;
     if (this.farMesh) this.farMesh.visible = s.farField;
+    if (this.aroundGroup) this.aroundGroup.visible = s.farField;
+    if (this.aroundCity) this.aroundCity.visible = s.around;
     this.syncCollisions();
     this.query.setProps(s.showProps ? this.placedProps : []);
     this.query.setTrees(s.showTrees ? this.plate.trees : []);
@@ -827,6 +893,7 @@ export class Engine {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    clearTimeout(this.aroundTimer);
     this.canvas.removeEventListener("webglcontextlost", this.onContextLost);
     this.stop();
     window.removeEventListener("keydown", this.onKeyDown);

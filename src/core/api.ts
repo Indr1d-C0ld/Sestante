@@ -95,6 +95,8 @@ export const api = {
   parts: (release: number, b: Bbox, z: number) => getJson<PlatePart[]>(`/api/wayback/parts?release=${release}&${boxQuery(b)}&z=${z}`),
   geocode: (q: string) => getJson<GeocodeHit[]>(`/api/geocode?q=${encodeURIComponent(q)}`),
   osm: <T,>(b: Bbox) => getJson<T>(`/api/osm?s=${b.s}&w=${b.w}&n=${b.n}&e=${b.e}`),
+  /** Buildings alone, for the city around the field. */
+  osmAround: <T,>(b: Bbox) => getJson<T>(`/api/osm?${boxQuery(b)}&solo=edifici`),
   weather: <T,>(lat: number, lon: number) => getJson<T>(`/api/weather?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`),
   pastWeather: <T,>(lat: number, lon: number, date: string) => getJson<T>(`/api/weather/past?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}&date=${date}`),
   jobs: () => getJson<DownloadJob[]>("/api/jobs"),

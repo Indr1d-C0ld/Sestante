@@ -26,6 +26,8 @@ export type Settings = {
   grass: number;
   drawFar: number;
   farField: boolean;
+  /** The buildings of the map past the edge of the field, some two kilometres out. */
+  around: boolean;
   showBuildings: boolean;
   showMasses: boolean;
   showTrees: boolean;
@@ -103,6 +105,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sharpness: 0.45,
   look: "naturale",
   farField: true,
+  around: true,
   showBuildings: true,
   showMasses: true,
   showTrees: true,

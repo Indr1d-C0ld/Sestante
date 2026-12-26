@@ -157,7 +157,8 @@ export class GpuPost {
       const dist = view.length().toVar();
       const rd: Any = uniform(this.camera.matrixWorld).mul(vec4(view.div(dist), 0)).xyz.toVar();
       const c: Any = color.toVar();
-      If(depth.r.lessThan(0.99999), () => {
+      // Only the sky stands at exactly one: a rounder limit left the hills past 9 km without haze.
+      If(depth.r.lessThan(1), () => {
         const beta = float(3.912).div(max(u.vis, 25));
         const H = select(u.vis.lessThan(2000), float(160), float(1600)).toVar();
         const camY = max((uniform(this.camera.position) as Any).y, 0);

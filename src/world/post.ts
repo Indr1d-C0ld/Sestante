@@ -118,7 +118,8 @@ export class PostChain {
       void main() {
         vec3 color = texture2D(tColor, vUv).rgb;
         float z = texture2D(tDepth, vUv).r;
-        if (z < .99999) {
+        // Only the sky, which writes no depth, stands at exactly one: a rounder limit left the hills past 9 km without haze.
+        if (z < 1.) {
           vec4 v = uInvProj * vec4(vUv * 2. - 1., z * 2. - 1., 1.);
           vec3 view = v.xyz / v.w;
           float dist = length(view);

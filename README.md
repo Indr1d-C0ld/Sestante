@@ -526,6 +526,7 @@ Ogni numero dichiara la sua fonte. La scheda di un edificio dice se l'altezza è
 | Colore del suolo e dei tetti | La lastra stessa, con le ombre incise rimosse per lasciar posto a quelle vere. Dove gli edifici noti devono gettare ombra con quel sole, basta che il suolo sia scuro rispetto a quello al sole: così si riconoscono anche le ombre più larghe dei loro dintorni |
 | Grana del suolo da vicino | Entro 70 m. Su strade, marciapiedi, sentieri e piazze il tipo di fondo viene da OpenStreetMap, o dalle vie vicine dove la mappa tace (vedi [Pavimentazioni](#pavimentazioni)); altrove la classe viene dalla lastra: lastre sul suolo duro, terra, fondo erboso. Il disegno di pietre e fughe è sempre inventato. Sotto i piedi il colore della lastra è ammorbidito, perché un pixel di 30 cm a un metro di distanza è una macchia. Il cursore "Dettaglio ravvicinato del suolo" a zero restituisce la lastra nuda |
 | Facciate, tegole, corsie, marciapiedi | Inventati o presunti, e dichiarati tali. Il genere di facciata segue il tipo di edificio della mappa (vedi [Chiese, torri e monumenti](#chiese-torri-e-monumenti)), corsie e strisce il tipo di strada; aperture, negozi e balconi sono scelti in modo stabile per ogni edificio, senza guardare se lì c'è davvero un negozio. Vedi [Motore WebGPU](#motore-webgpu) |
+| Oltre il riquadro | Una ripresa più larga e gli edifici di OpenStreetMap fino a 2,5 km dal centro, poi un mosaico grossolano di 24 km (vedi [La città attorno](#la-città-attorno)) |
 | Rilievo | Terrarium (SRTM e altri), Copernicus GLO-30 o NASADEM, a scelta nelle impostazioni; lisciato di più dove è costruito, perché entrambi misurano anche i tetti |
 | Edifici | OSM: sagome, cortili, parti, forme del tetto, materiali. Co-registrati sulla lastra |
 | Sole dello scatto | Direzione delle ombre attorno agli edifici più data di acquisizione: ne esce l'istante dello scatto. Se almeno dieci edifici di altezza nota indicano un sole lontano più di 24° da quello della data, la data è messa in dubbio e vale il sole letto dagli edifici |
@@ -1046,6 +1047,20 @@ La regola è stata scelta su 39 centri già noti e poi giudicata su **24 centri 
 
 Sull'intero centro il guadagno è piccolo, perché i cortili sono circa un edificio stimato su dieci. Lì aiuta molto a Lorient (da 8,5 a 4,2 m), a Pau (da 6,3 a 2,6) e a Courtrai (da 7,3 a 3,1). **In otto centri invece i cortili peggiorano**, soprattutto a Lucerna (da 4,3 a 8,0 m) e ad Annecy (da 2,9 a 5,0), dove dietro le case ci sono edifici alti quanto quelli davanti. L'uso dopo il confronto fra riprese è stato provato solo sui centri già noti, e quindi non alla cieca.
 
+### La città attorno
+
+![Lucerna dal drone, con la città attorno spenta e accesa](docs/screenshots/citta-attorno.jpg)
+
+Il riquadro non finisce più in una pianura dipinta. Attorno, in un quadrato di 5 km, ci sono una ripresa più nitida di quella dell'orizzonte (livello 16) e gli edifici di OpenStreetMap, con gli stessi muri e tetti di quelli vicini. Arrivano da soli dopo l'apertura, mentre si cammina già, e si spengono in **Impostazioni → Città attorno**. Vale per i riquadri larghi fino a circa 3,8 km.
+
+- **È uno sfondo.** Non entra in misure, collisioni, statistiche, esportazioni e fotografie a tracciamento di raggi, e chi cammina si ferma ancora al bordo. Non getta ombre.
+- **Altezze.** Quelle della mappa dove ci sono, altrimenti una via di mezzo fra il tipo di edificio e i vicini noti, come per gli [edifici non misurati](#edifici-non-misurati). Contro il laser, in sei zone per città, l'errore tipico delle stimate è di 1,5 m a Norwich, 2,5 a Lorient, 2,7 a Pau e 3,0 a Lucerna (5.186 edifici).
+- **Semplificazioni.** Tetti a falde solo sulle piante rettangolari. Mancano gli edifici sotto i 30 m², che diventano 55 oltre il chilometro e 80 oltre 1,7 km.
+- **Raccordi.** I modelli del terreno di zone diverse non coincidono: sul bordo quello esterno prende la quota di quello interno, e torna alla sua entro 700 m.
+- **Costo.** A Norwich, la più fitta fra quelle provate (16.348 edifici attorno), circa un decimo dei fotogrammi al secondo, misurato su una macchina occupata da altri lavori: è un ordine di grandezza. La prima volta gli edifici si chiedono a Overpass, poi restano nella cache. Se Overpass non risponde, resta la sola ripresa.
+
+Con questa modifica è stato corretto anche un difetto dell'orizzonte: oltre i 9 km circa la foschia non si applicava, e i rilievi lontani apparivano come strisce scure sospese.
+
 ### Il suolo al suo posto
 
 Su una foto inclinata un edificio occupa due posti: i muri poggiano dove sono, il tetto compare più in là. Senza altre informazioni il programma sposta la mappa finché le sagome cadono sui bordi più netti, che sono quelli dei tetti. Così i tetti prendono il colore giusto, ma strade, prati, alberi e piedi dei muri finiscono fuori posto.
@@ -1276,7 +1291,7 @@ Tecnologie: Node con TypeScript nativo e `node:sqlite` sul server; React 19, Map
 - Le facciate sono procedurali, non fotografate. Il satellite vede solo i tetti. La foto proiettata le copre solo vicino al punto di scatto e non calcola chi nasconde cosa: persone e auto finiscono stese a terra, e l'allineamento va ritoccato a mano.
 - Chiese e torri senza dati nella mappa e senza rilievo laser hanno un corpo presunto dalla pianta e nessun campanile, anche dove c'è.
 - Automobili e persone restano dipinte nella lastra.
-- Il suolo oltre il riquadro è un mosaico a bassa risoluzione, senza edifici.
+- Oltre il riquadro c'è solo uno sfondo: ripresa meno nitida, edifici con altezze in gran parte stimate e tetti semplificati, nessun albero (vedi [La città attorno](#la-città-attorno)). Oltre 2,5 km dal centro non ci sono edifici.
 - Dove SRTM ha già registrato una struttura massiccia, come le piramidi di Giza, il rilievo e l'edificio mappato si sovrappongono.
 - Le altezze lette dalle ombre risentono dell'inclinazione del satellite e di ciò su cui cade l'ombra: sono stime, e la scheda ne riporta l'attendibilità. Misurano il livello della gronda, non il colmo. Dove asfalto al sole e in ombra non si distinguono, come nel riquadro di Parigi, lo scarto tipico supera i 7 m: la lastra viene segnalata e quelle letture non decidono l'altezza dell'edificio.
 - Lo spostamento della mappa rispetto al rilievo si corregge solo se è comune a tutto il riquadro: una sagoma sbagliata per conto suo resta letta dove sta. Gli edifici larghi due o tre metri possono prendere l'altezza del muro accanto.

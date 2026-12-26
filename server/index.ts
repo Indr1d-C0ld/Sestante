@@ -6,7 +6,7 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, ren
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import { cancelJob, countTiles, getTile, listJobs, startJob, type JobRequest } from "./jobs.ts";
-import { fetchBundle } from "./osm.ts";
+import { fetchAround, fetchBundle } from "./osm.ts";
 import { allSources, customSources, customSourcesProblem, DATA, resolveSource, ROOT, saveCustomSources, UA, waybackReleases, type TileSource } from "./sources.ts";
 import { copernicusDem, deepLayers, fires, gibsTile, isKnownImage, nasaCatalog, ndviSeries, openWeather, owmTile, placeArticles, placePhotos, PRODUCTS, proxiedImage, sentinelImage, sentinelScenes, sentinelSpectrum, servicesStatus } from "./earth.ts";
 import { forgetGedi, forgetIcesat, gediStatus, icesatStatus, nasademGrid, startGedi, startIcesat } from "./nasa.ts";
@@ -268,7 +268,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
     const box = { s: num("s"), w: num("w"), n: num("n"), e: num("e") };
     if (![box.s, box.w, box.n, box.e].every(Number.isFinite) || box.n <= box.s || box.e <= box.w) return json(res, 400, { error: "riquadro invalido" }), true;
     if ((box.n - box.s) * (box.e - box.w) > 0.0625) return json(res, 400, { error: "riquadro troppo ampio per OSM" }), true;
-    return json(res, 200, await fetchBundle(box)), true;
+    return json(res, 200, q.get("solo") === "edifici" ? await fetchAround(box) : await fetchBundle(box)), true;
   }
   if (path === "/api/geocode") {
     const value = await cachedJson(`geo:${q.get("q")}`, 3_600_000, async () => {

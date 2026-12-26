@@ -1,6 +1,7 @@
 import { fillGaps as closeGaps } from "../vision/lidar.ts";
 import { api, scaleCanvas, stitchPlate } from "../core/api.ts";
-import { bestZoom, pointInRing, Projection, ringArea, type Bbox } from "../core/geo.ts";
+import { bestZoom, boxAround, pointInRing, Projection, ringArea, type Bbox } from "../core/geo.ts";
+import { joinLand } from "../core/around.ts";
 import { piecesOf, poseFor, type FieldSpec, type PlatePose, type PlateRef, type TerrainShift } from "../core/types.ts";
 import { fillRing, leafOff, type AnalysisInput, type AnalysisResult, type Footprint, type TreeHeightOrigin } from "../vision/analyze.ts";
 import { checkTrees, type CanopyCheck, type CanopyMap } from "../vision/canopy.ts";
@@ -125,7 +126,7 @@ export type FieldData = {
   log: string[];
 };
 
-function parseMeters(value: string | undefined) {
+export function parseMeters(value: string | undefined) {
   if (!value) return Number.NaN;
   const feet = /(\d+(?:\.\d+)?)\s*(?:ft|')/.exec(value);
   if (feet) return Number(feet[1]) * 0.3048;
@@ -134,7 +135,7 @@ function parseMeters(value: string | undefined) {
 
 
 
-const TYPE_HEIGHTS: Record<string, number> = {
+export const TYPE_HEIGHTS: Record<string, number> = {
   shed: 3,
   garage: 3,
   garages: 3,
@@ -1049,7 +1050,7 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
   plate.masses = plate.masses.filter((mass) => mass.area > 18);
 
   onStep("Guardo la terra intorno alla ripresa");
-  const far = await loadFarField(spec, projection, plate.ref, terrainShift && demSource !== "lidar" ? terrainShift.metres : 0).catch(() => null);
+  const far = await loadFarField(spec, projection, plate.ref, terrain).catch(() => null);
 
   onStep("Chiedo il tempo alla stazione");
   const weather = await api.weather<LiveWeather>(projection.lat0, projection.lon0).catch(() => null);
@@ -1085,34 +1086,31 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
   };
 }
 
-async function loadFarField(spec: FieldSpec, projection: Projection, ref: PlateRef, lowered = 0): Promise<FarField> {
-  const span = 24000;
-  const k = projection.k;
-  const box: Bbox = {
-    w: projection.toLatLon(-span / 2, 0).lon,
-    e: projection.toLatLon(span / 2, 0).lon,
-    n: projection.toLatLon(0, -span / 2).lat,
-    s: projection.toLatLon(0, span / 2).lat,
-  };
-  void k;
-  const source = ref.kind === "wayback" ? `wb-${ref.release}` : ref.kind === "tiles" && ref.source !== "dem" ? ref.source : "esri";
-  const z = bestZoom(box, 2048, 15);
-  const { canvas } = await stitchPlate(box, source, z);
-  const demZ = 11;
-  const dem = await loadDem(box, demZ);
-  const size = 129;
+/** The tiles a plate's surroundings are drawn from. */
+export const plateSource = (ref: PlateRef) => (ref.kind === "wayback" ? `wb-${ref.release}` : ref.kind === "tiles" && ref.source !== "dem" ? ref.source : "esri");
+
+/** Ground heights over a square on the field's centre, on an even grid. */
+export async function landGrid(projection: Projection, span: number, size: number, z: number) {
+  const dem = await loadDem(boxAround(projection.lat0, projection.lon0, span, span), z);
   const heights = new Float32Array(size * size);
   for (let j = 0; j < size; j++) {
     for (let i = 0; i < size; i++) {
-      const x = -span / 2 + (i / (size - 1)) * span;
-      const zz = -span / 2 + (j / (size - 1)) * span;
-      const { lat, lon } = projection.toLatLon(x, zz);
-      const h = sampleTerrarium(dem, demZ, lat, lon);
-      // The near terrain's correction, full over the city around the box and fading out by 6 km: no step at the rim.
-      const fade = Math.max(0, Math.min(1, (6000 - Math.hypot(x, zz)) / 4000));
-      heights[j * size + i] = h > -500 && h < 9000 ? h - lowered * fade : Number.NaN;
+      const { lat, lon } = projection.toLatLon(-span / 2 + (i / (size - 1)) * span, -span / 2 + (j / (size - 1)) * span);
+      const h = sampleTerrarium(dem, z, lat, lon);
+      heights[j * size + i] = h > -500 && h < 9000 ? h : Number.NaN;
     }
   }
   fillGaps(heights, size);
-  return { size, span, heights, plate: canvas, attribution: spec.name };
+  return heights;
+}
+
+async function loadFarField(spec: FieldSpec, projection: Projection, ref: PlateRef, terrain: TerrainData): Promise<FarField> {
+  const span = 24000;
+  const size = 129;
+  const box = boxAround(projection.lat0, projection.lon0, span, span);
+  const [{ canvas }, heights] = await Promise.all([stitchPlate(box, plateSource(ref), bestZoom(box, 2048, 15)), landGrid(projection, span, size, 11)]);
+  const far: FarField = { size, span, heights, plate: canvas, attribution: spec.name };
+  // The near terrain may be another model, or corrected by the laser: no step at the rim.
+  joinLand(far, terrainSampler(terrain), ((terrain.size - 1) * terrain.spacing) / 2, 6000);
+  return far;
 }

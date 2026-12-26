@@ -58,9 +58,9 @@ async function fetchMapApi(box: Bbox, depth = 0): Promise<Raw[]> {
   return ((await res.json()) as { elements: Raw[] }).elements;
 }
 
-async function fetchOverpass(box: Bbox): Promise<Raw[]> {
-  const b = `${box.s},${box.w},${box.n},${box.e}`;
-  const query = `[out:json][timeout:60];(nwr(${b}););(._;>;);out body;`;
+const everything = (box: Bbox) => `[out:json][timeout:60];(nwr(${box.s},${box.w},${box.n},${box.e}););(._;>;);out body;`;
+
+async function fetchOverpass(query: string): Promise<Raw[]> {
   for (const host of ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"]) {
     try {
       const res = await fetch(host, {
@@ -225,11 +225,31 @@ export async function fetchBundle(box: Bbox): Promise<OsmBundle> {
   try {
     elements = await fetchMapApi(box);
   } catch {
-    elements = await fetchOverpass(box);
+    elements = await fetchOverpass(everything(box));
     source = "OpenStreetMap via Overpass";
   }
   const bundle = classify(elements, source);
   mkdirSync(dir, { recursive: true });
   writeFileSync(file, JSON.stringify(bundle));
   return bundle;
+}
+
+/** What the city around needs of a building: enough to give it a height, a roof and a colour. */
+const AROUND_TAGS = ["building", "height", "building:levels", "roof:levels", "roof:shape", "roof:height", "building:colour", "building:material", "min_height", "location"];
+
+/** The buildings alone, over a box far wider than the field's own. */
+export async function fetchAround(box: Bbox): Promise<OsmFeature[]> {
+  const b = [box.s, box.w, box.n, box.e].map((v) => v.toFixed(5)).join(",");
+  const file = join(DATA, "cache", "osm", `intorno-${createHash("sha1").update(`v1:${b}`).digest("hex").slice(0, 18)}.json`);
+  if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8")) as OsmFeature[];
+  const query = `[out:json][timeout:60];(way["building"](${b});relation["building"]["type"="multipolygon"](${b}););out body;>;out skel qt;`;
+  const elements = await fetchOverpass(query);
+  const rows = classify(elements, "").buildings.map((feature) => ({
+    id: feature.id,
+    tags: Object.fromEntries(AROUND_TAGS.concat("_outer").flatMap((key) => (feature.tags[key] ? [[key, feature.tags[key]!]] : []))),
+    rings: feature.rings!,
+  }));
+  mkdirSync(join(DATA, "cache", "osm"), { recursive: true });
+  writeFileSync(file, JSON.stringify(rows));
+  return rows;
 }

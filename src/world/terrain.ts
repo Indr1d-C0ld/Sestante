@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { CSM } from "three/addons/csm/CSM.js";
-import type { FarField, TerrainData } from "../field/load.ts";
+import { terrainSampler, type FarField, type TerrainData } from "../field/load.ts";
+import { farLines } from "../core/around.ts";
 import { GROUND_LAYERS } from "./ground.ts";
 import { PLATE_GLSL, PROJECT_GLSL, PROV_GLSL, shade, U } from "./shading.ts";
 
@@ -147,32 +148,27 @@ export function buildTerrain(terrain: TerrainData, csm: CSM | null) {
   return mesh;
 }
 
-/** The land around the plate: it keeps the horizon true without pretending to be high resolution. */
-export function buildFarField(far: FarField, near: TerrainData, halfX: number, halfZ: number, csm: CSM | null) {
+/**
+ * The land around the plate, or around a finer ring of land: it keeps the horizon true without pretending to be high
+ * resolution. Its lines nearest the inner rim are moved onto it and take its heights, so the two meet; inside it dives under.
+ */
+export function buildFarField(far: FarField, near: TerrainData, texture: THREE.Texture, csm: CSM | null) {
   const { size, span, heights } = far;
   const geometry = new THREE.BufferGeometry();
   const positions = new Float32Array(size * size * 3);
   const uvs = new Float32Array(size * size * 2);
-  const nearHalf = ((near.size - 1) * near.spacing) / 2;
-  const nearAt = (x: number, z: number) => {
-    const gx = Math.max(0, Math.min(near.size - 1, (x + nearHalf) / near.spacing));
-    const gz = Math.max(0, Math.min(near.size - 1, (z + nearHalf) / near.spacing));
-    return near.heights[Math.round(gz) * near.size + Math.round(gx)]!;
-  };
+  const rim = ((near.size - 1) * near.spacing) / 2;
+  const nearAt = terrainSampler(near);
+  const lines = farLines(far, rim);
   for (let j = 0; j < size; j++) {
     for (let i = 0; i < size; i++) {
-      const x = -span / 2 + (i / (size - 1)) * span;
-      const z = -span / 2 + (j / (size - 1)) * span;
-      let h = heights[j * size + i]!;
-      // Sits under the detailed terrain and rises to meet its rim, so the two never fight for the same pixels.
-      const inside = Math.abs(x) <= nearHalf + span / (size - 1) && Math.abs(z) <= nearHalf + span / (size - 1);
-      if (inside) h = nearAt(x, z) - 12;
-      const k = (j * size + i) * 3;
-      positions[k] = x;
-      positions[k + 1] = h;
-      positions[k + 2] = z;
-      uvs[(j * size + i) * 2] = i / (size - 1);
-      uvs[(j * size + i) * 2 + 1] = 1 - j / (size - 1);
+      const x = lines[i]!;
+      const z = lines[j]!;
+      const out = Math.max(Math.abs(x), Math.abs(z)) - rim;
+      const k = j * size + i;
+      positions.set([x, out < -0.01 ? nearAt(x, z) - 12 : out < 0.01 ? nearAt(x, z) : heights[k]!, z], k * 3);
+      uvs[k * 2] = x / span + 0.5;
+      uvs[k * 2 + 1] = 0.5 - z / span;
     }
   }
   const indices: number[] = [];
@@ -189,14 +185,8 @@ export function buildFarField(far: FarField, near: TerrainData, halfX: number, h
   geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  const texture = new THREE.CanvasTexture(far.plate);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
   const material = shade(new THREE.MeshStandardMaterial({ map: texture, roughness: 0.95, metalness: 0, envMapIntensity: 0.4 }), { key: "far" }, csm);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = false;
-  void halfX;
-  void halfZ;
-  void U;
   return mesh;
 }
