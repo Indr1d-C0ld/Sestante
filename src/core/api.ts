@@ -15,6 +15,9 @@ async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
 const post = <T,>(url: string, value: unknown) =>
   getJson<T>(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
 
+/** `memory`: what the server holds now, MB. */
+export type PowerState = { onDemand: boolean; downloads: number; memory: number };
+
 export type GeocodeHit = { name: string; lat: number; lon: number; type: string; bbox?: number[] };
 
 export type EarthProduct = { id: string; label: string; note: string; sensor: "s2" | "s1"; composite?: boolean };
@@ -99,6 +102,8 @@ export const api = {
   osmAround: <T,>(b: Bbox) => getJson<T>(`/api/osm?${boxQuery(b)}&solo=edifici`),
   weather: <T,>(lat: number, lon: number) => getJson<T>(`/api/weather?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`),
   pastWeather: <T,>(lat: number, lon: number, date: string) => getJson<T>(`/api/weather/past?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}&date=${date}`),
+  service: () => getJson<PowerState>("/api/service"),
+  powerOff: () => getJson<{ ok: true }>("/api/service/stop", { method: "POST", headers: { "X-Sestante": "spegni" } }),
   jobs: () => getJson<DownloadJob[]>("/api/jobs"),
   countTiles: (b: Bbox, zMin: number, zMax: number) => getJson<{ total: number }>(`/api/jobs/count?s=${b.s}&w=${b.w}&n=${b.n}&e=${b.e}&zMin=${zMin}&zMax=${zMax}`),
   startJob: (value: { name: string; source: string; bbox: Bbox; zMin: number; zMax: number; format: string }) => post<DownloadJob>("/api/jobs", value),

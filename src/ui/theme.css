@@ -328,3 +328,11 @@ table.data td { padding: 3px 8px 3px 0; border-bottom: 1px solid var(--line-soft
 
 .panel.wide .tabs button { flex: 1 0 auto; padding: 8px 12px; }
 .entry-dark.stack p { margin: 0; }
+
+/* Turning the on-demand service off */
+.atlas-foot { padding: 0 18px; }
+.atlas-foot .power { padding: 10px 0 14px; }
+.power { display: flex; flex-direction: column; gap: 8px; }
+.settings nav .power { margin-top: auto; padding: 10px; }
+.settings nav .power .row { flex-wrap: wrap; }
+.settings nav .power .btn { border: 1px solid var(--line); text-align: center; color: var(--mist); }

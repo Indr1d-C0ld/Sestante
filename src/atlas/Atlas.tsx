@@ -1,3 +1,4 @@
+import { PowerSwitch } from "../ui/PowerSwitch.tsx";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
@@ -411,6 +412,9 @@ export function Atlas({ onOpen, onResume, initial }: Props) {
           )}
           {tab === "scarichi" && <Downloads bbox={bbox} name={name} sources={sources} reload={loadSources} />}
         </div>
+        <footer className="atlas-foot">
+          <PowerSwitch />
+        </footer>
       </aside>
       <main className="atlas-map">
         <div ref={host} className="map" />

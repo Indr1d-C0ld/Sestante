@@ -1,0 +1,28 @@
+[Unit]
+Description=Sestante, avvio su richiesta (http://localhost:@PORTA@)
+Documentation=https://github.com/Indr1d-C0ld/Sestante
+# Dopo cinque tentativi falliti in un minuto si ferma: di solito è la porta occupata da npm run dev.
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=@CARTELLA@
+Environment=PORT=@PORTA@
+Environment=NODE_ENV=production
+# Fa comparire nella pagina il pulsante "Spegni Sestante".
+Environment=SESTANTE_A_RICHIESTA=1
+ExecStart=@NODE@ server/index.ts
+# Spento dalla pagina esce senza errore, e quindi resta spento.
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=@CARTELLA@/data
+LockPersonality=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+
+# Nessuna sezione [Install]: non parte da solo al login, solo dal collegamento o con systemctl --user start sestante.

@@ -2,11 +2,13 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { Atlas } from "./atlas/Atlas.tsx";
 import { Studio } from "./atlas/Studio.tsx";
 import { api } from "./core/api.ts";
+import { POWERED_OFF } from "./ui/PowerSwitch.tsx";
 import { newExpedition, type Expedition, type FieldSpec } from "./core/types.ts";
 
 const FieldScreen = lazy(() => import("./field/FieldScreen.tsx").then((m) => ({ default: m.FieldScreen })));
 
 type Screen =
+  | { name: "spento" }
   | { name: "atlas" }
   | { name: "studio"; spec: FieldSpec; canvas?: HTMLCanvasElement }
   | { name: "field"; expedition: Expedition; canvas?: HTMLCanvasElement; findings: { title: string; text: string }[]; study?: string };
@@ -21,6 +23,21 @@ export function App() {
     const trip = params.get("spedizione");
     if (trip) void api.expedition(trip).then((expedition) => setScreen({ name: "field", expedition, findings: [], study: params.get("studio") ?? undefined }));
   }, []);
+
+  useEffect(() => {
+    const off = () => setScreen({ name: "spento" });
+    window.addEventListener(POWERED_OFF, off);
+    return () => window.removeEventListener(POWERED_OFF, off);
+  }, []);
+
+  if (screen.name === "spento") {
+    return (
+      <div className="loading">
+        <h2>Sestante è spento</h2>
+        <p>Puoi chiudere questa scheda. Per riaccenderlo usa il collegamento sulla scrivania o nel menu.</p>
+      </div>
+    );
+  }
 
   // The map and the world both need WebGL2: without it, say so instead of leaving a blank page.
   if (!document.createElement("canvas").getContext("webgl2")) {

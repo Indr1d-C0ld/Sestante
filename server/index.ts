@@ -13,11 +13,14 @@ import { forgetGedi, forgetIcesat, gediStatus, icesatStatus, nasademGrid, startG
 import { geoidAt } from "./geoid.ts";
 import { captureOf, plateParts } from "./parts.ts";
 import { scrub } from "./secrets.ts";
+import { mayStop } from "./service.ts";
 import { fillCaptures, pending, type Answer, type VersionRow } from "./versions.ts";
 import type { Capture } from "../src/core/types.ts";
 
 const PORT = Number(process.env.PORT ?? 4173);
 const DEV = process.argv.includes("--dev");
+/** Started when wanted and turned off from the page (deploy/a-richiesta). */
+const ON_DEMAND = process.env.SESTANTE_A_RICHIESTA === "1";
 const EXPEDITIONS = join(DATA, "expeditions");
 mkdirSync(EXPEDITIONS, { recursive: true });
 
@@ -411,6 +414,16 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
   }
   if (path === "/api/place/articles") return json(res, 200, await placeArticles(num("lat"), num("lon"), num("radius") || 1000)), true;
 
+  if (path === "/api/service" && req.method === "GET")
+    return json(res, 200, { onDemand: ON_DEMAND, downloads: listJobs().filter((job) => job.state === "running").length, memory: Math.round(process.memoryUsage.rss() / 1e6) }), true;
+  if (path === "/api/service/stop" && req.method === "POST") {
+    if (!mayStop(ON_DEMAND, req.headers)) return json(res, 403, { error: "questo servizio non si spegne dalla pagina" }), true;
+    for (const job of listJobs()) cancelJob(job.id);
+    json(res, 200, { ok: true });
+    // Leaves without an error, so that systemd does not start it again.
+    setTimeout(() => process.exit(0), 400);
+    return true;
+  }
   if (path === "/api/jobs" && req.method === "GET") return json(res, 200, listJobs()), true;
   if (path === "/api/jobs/count") {
     const box = { s: num("s"), w: num("w"), n: num("n"), e: num("e") };

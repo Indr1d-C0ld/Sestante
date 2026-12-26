@@ -19,6 +19,7 @@ Non è un visore di mappe: è un banco di lavoro. Ogni altezza dichiara da dove 
 - [Schermate](#schermate)
 - [Requisiti](#requisiti)
 - [Installazione](#installazione)
+- [Avvio a richiesta sul proprio PC](#avvio-a-richiesta-sul-proprio-pc)
 - [Servizio di sistema su Debian](#servizio-di-sistema-su-debian)
 - [Chiavi personali](#chiavi-personali)
 - [Il percorso](#il-percorso)
@@ -148,6 +149,25 @@ npm run modello
 ```
 
 `GET /api/landcover/status` dice se il modello è pronto e, se no, perché. La prima nota di ogni indagine dice se la rete è stata usata.
+
+## Avvio a richiesta sul proprio PC
+
+Per chi usa Sestante ogni tanto, su un computer con scrivania Linux e `systemd`: il servizio resta spento, si accende da un collegamento e si spegne dalla pagina. Non serve `sudo`. Dopo `npm ci && npm run build`:
+
+```bash
+bash deploy/a-richiesta/installa.sh
+```
+
+- **Accendere.** L'icona **Sestante** sulla scrivania o nel menu avvia il servizio, aspetta che risponda e apre il browser. Se è già acceso, apre solo la pagina.
+- **Spegnere.** Il pulsante **Spegni Sestante** sta in fondo alla colonna dell'Atlante e, sul campo, in fondo a **Impostazioni**. Chiede conferma, avvisa se ci sono scarichi in corso, salva l'indagine aperta e chiude il server. Chiudere la sola scheda non lo spegne.
+- **Quanto occupa.** Il server da solo circa 110 MB di memoria, 170 dopo aver aperto un luogo, e nessun processore quando non lavora. Il peso vero sta nella scheda del browser, e finisce chiudendola.
+- **Aggiornare.** `git pull && npm ci && npm run build`, a servizio spento. L'installazione si ripete solo se si sposta la cartella, o per cambiare porta: `bash deploy/a-richiesta/installa.sh 8080`.
+
+Il pulsante compare solo con questa installazione (`SESTANTE_A_RICHIESTA=1`), e la richiesta di spegnimento è accettata solo dalla pagina di Sestante su `localhost`. Provato su Debian 13 con Xfce. Per toglierlo:
+
+```bash
+systemctl --user stop sestante; rm ~/.config/systemd/user/sestante.service ~/.local/share/applications/sestante.desktop "$(xdg-user-dir DESKTOP)/Sestante.desktop"
+```
 
 ## Servizio di sistema su Debian
 

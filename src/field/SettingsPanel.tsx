@@ -1,3 +1,4 @@
+import { PowerSwitch } from "../ui/PowerSwitch.tsx";
 import { useEffect, useState } from "react";
 import type { Engine } from "../world/engine.ts";
 import { gpuVerdict } from "../world/gpuProbe.ts";
@@ -62,7 +63,7 @@ function Check({ label, note, value, onChange }: { label: string; note?: string;
   );
 }
 
-export function SettingsPanel({ engine, settings, onChange, onClose, onShotDay, shotInfo }: { engine: Engine; settings: Settings; onChange: (s: Settings) => void; onClose: () => void; onShotDay: () => void; shotInfo: string | null }) {
+export function SettingsPanel({ engine, settings, onChange, onClose, onShotDay, shotInfo, onSave }: { engine: Engine; settings: Settings; onChange: (s: Settings) => void; onClose: () => void; onShotDay: () => void; shotInfo: string | null; onSave: () => Promise<void> }) {
   const [tab, setTab] = useState<Tab>("tempo");
   const [, tick] = useState(0);
   useEffect(() => {
@@ -121,6 +122,7 @@ export function SettingsPanel({ engine, settings, onChange, onClose, onShotDay, 
                 {label}
               </button>
             ))}
+            <PowerSwitch save={onSave} />
           </nav>
           <section>
             {tab === "tempo" && (

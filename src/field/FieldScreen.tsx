@@ -171,6 +171,13 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
     });
   }, []);
 
+  /** Writes what is still waiting for its turn; throws when it does not reach the disk. */
+  const saveNow = useCallback(async () => {
+    window.clearTimeout(saveTimer.current);
+    const res = await api.saveExpedition(expRef.current);
+    if (!res.ok) throw new Error("l'indagine non è stata salvata");
+  }, []);
+
   const addNote = useCallback(
     (kind: NoteKind, title: string, text: string, extra: Partial<Note> = {}, silent = false) => {
       const engine = engineRef.current;
@@ -1952,7 +1959,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
                   onClose={() => openPanel(null)}
                 />
               )}
-              {panel === "impostazioni" && <SettingsPanel engine={engine} settings={settings} onChange={applySettings} onClose={() => openPanel(null)} onShotDay={() => void toShotDay()} shotInfo={shotInfo} />}
+              {panel === "impostazioni" && <SettingsPanel engine={engine} settings={settings} onChange={applySettings} onClose={() => openPanel(null)} onShotDay={() => void toShotDay()} shotInfo={shotInfo} onSave={saveNow} />}
               {panel === "strati" && projection && (
                 <LayersPanel
                   engine={engine}
