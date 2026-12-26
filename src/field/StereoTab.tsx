@@ -4,7 +4,7 @@ import { describeLean } from "../vision/lean.ts";
 import type { LabProps } from "./LabPanel.tsx";
 import { absentIds, plateDate } from "./research.ts";
 import { canPlace, PLATES_FOR_GROUND, wholePlate } from "../vision/stereo.ts";
-import { alignText, applyStereo, countSeamed, groundGap, laidOnRoofs, measureStereo, metres, removeStereo, stereoChanges, stereoNote, stereoPlates, stereoPoses, WINDOW } from "./stereoTools.ts";
+import { alignText, applyStereo, countSeamed, groundGap, laidOnRoofs, measureStereo, metres, removeStereo, stereoChanges, stereoFollowers, stereoNote, stereoPlates, stereoPoses, WINDOW } from "./stereoTools.ts";
 
 const STATES: Record<StereoSummary["plates"][number]["state"], string> = {
   usata: "dà la misura",
@@ -31,6 +31,7 @@ export function StereoTab({ engine, expedition, versions, plateCache, rereadCtx,
   const usable = useMemo(() => stereoPlates(versions), [versions]);
   const missing = versions.filter(undated).length;
   const changes = useMemo(() => (summary ? stereoChanges(engine, summary) : []), [engine, summary]);
+  const followers = useMemo(() => (summary?.sound ? stereoFollowers(engine, summary).length : 0), [engine, summary]);
   const moved = changes.map((row) => Math.abs(row.to - row.was.height));
   const largest = [...changes].sort((a, b) => Math.abs(b.to - b.was.height) - Math.abs(a.to - a.was.height)).slice(0, 6);
   const poses = useMemo(() => (summary ? stereoPoses(summary, versions) : {}), [summary, versions]);
@@ -70,7 +71,7 @@ export function StereoTab({ engine, expedition, versions, plateCache, rereadCtx,
     const count = applyStereo(engine, summary);
     redraw();
     onStereo({ ...summary, applied: true });
-    addNote("sistema", "Altezze sostituite", `${count} edifici usano ora l'altezza letta confrontando le riprese. Le altezze scritte sulla mappa e quelle del laser non sono state toccate. Dove la mappa dà i piani, l'altezza è la media fra quelli e le riprese.`, { instrument: "laboratorio", values: { edifici: String(count) } });
+    addNote("sistema", "Altezze sostituite", `${count} edifici usano ora l'altezza letta confrontando le riprese. Le altezze scritte sulla mappa e quelle del laser non sono state toccate. Dove la mappa dà i piani, l'altezza è la media fra quelli e le riprese.${followers ? ` Altri ${followers}, che le riprese non misurano, seguono i vicini misurati: restano stime.` : ""}`, { instrument: "laboratorio", values: { edifici: String(count) } });
     toast(`${count} altezze sostituite`);
   };
   const undo = () => {
@@ -142,7 +143,7 @@ export function StereoTab({ engine, expedition, versions, plateCache, rereadCtx,
           )}
           {summary.sound && changes.length > 0 && (
             <p className="small">
-              Rispetto a prima l'edificio tipico cambia di <b>{metres(middle(moved))}</b>. Le altezze scritte sulla mappa e quelle del laser restano. Dove la mappa dà i piani, l'altezza nuova è la media fra quelli e le riprese{summary.floorScale == null ? ", ma qui gli edifici coi piani sono troppo pochi e contano solo le riprese" : ""}. Nelle prove col laser usarle ha ridotto l'errore in 21 centri su 24, in media da 2,8 a 1,9 m. Dove le altezze di prima sono già buone, come a Parigi, possono peggiorare: se c'è un rilievo laser, confronta con quello.
+              Rispetto a prima l'edificio tipico cambia di <b>{metres(middle(moved))}</b>. Le altezze scritte sulla mappa e quelle del laser restano.{followers > 0 ? ` Altri ${followers} edifici, che le riprese non misurano, vengono stimati di nuovo dai vicini misurati, secondo la pianta e quanto sono addossati.` : ""} Dove la mappa dà i piani, l'altezza nuova è la media fra quelli e le riprese{summary.floorScale == null ? ", ma qui gli edifici coi piani sono troppo pochi e contano solo le riprese" : ""}. Nelle prove col laser usarle ha ridotto l'errore in 21 centri su 24, in media da 2,8 a 1,9 m. Dove le altezze di prima sono già buone, come a Parigi, possono peggiorare: se c'è un rilievo laser, confronta con quello.
             </p>
           )}
           <table className="data">

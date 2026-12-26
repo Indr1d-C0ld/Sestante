@@ -2,6 +2,7 @@ import { plateKey, poseFor, shotOf, type PlatePart, type PlatePose, type PlateRe
 import { canPlace, LEAST_PART, wholePlate, type StereoInput, type StereoResult } from "../vision/stereo.ts";
 import type { RoofsInput, StereoAsk, StereoReply } from "../vision/stereoWorker.ts";
 import { api, scaleCanvas } from "../core/api.ts";
+import { fromNeighbours, settle, TO_MID_ROOF, type Known } from "../core/neighbours.ts";
 import { fillRing } from "../vision/analyze.ts";
 import { FIXED_SOURCES } from "../vision/laser.ts";
 import type { Engine } from "../world/engine.ts";
@@ -38,6 +39,8 @@ export const stereoMargin = (h: number, spread: number) => Math.max(spread, 2 + 
 /** What each building was before the heights from the plates, so that they can be taken off again. */
 type Before = Pick<Building, "height" | "top" | "source" | "confidence" | "levels" | "range" | "shots">;
 const before = new WeakMap<Building, Before>();
+/** The height given to a building the plates could not measure, from its measured neighbours. */
+const followed = new WeakMap<Building, number>();
 
 const original = (b: Building): Before => before.get(b) ?? b;
 
@@ -268,6 +271,38 @@ export function stereoChanges(engine: Engine, summary: StereoSummary) {
   });
 }
 
+const GUESSED = new Set<Building["source"]>(["quartiere", "tipo edilizio"]);
+
+const planOf = (b: Building) => {
+  const ring = b.rings[0]!;
+  let x = 0;
+  let z = 0;
+  for (let i = 0; i < ring.length; i += 2) {
+    x += ring[i]!;
+    z += ring[i + 1]!;
+  }
+  return { x: x / (ring.length / 2), z: z / (ring.length / 2), area: b.area, contact: b.contact ?? 0 };
+};
+
+/** Buildings with a guessed height that the plates could not measure: their neighbours, now measured, say more than before. */
+export function stereoFollowers(engine: Engine, summary: StereoSummary) {
+  const whole = engine.data.buildings.filter((b) => !b.isPart);
+  const known: Known[] = whole.flatMap((b) => {
+    const row = summary.heights[b.id];
+    const was = original(b);
+    const h = row ? row[0] : was.source === "OSM height" || was.source === "OSM piani" ? was.height - TO_MID_ROOF : 0;
+    return h > 0 ? [{ ...planOf(b), h }] : [];
+  });
+  return whole.flatMap((b) => {
+    // A height the laser has scaled already answers to a better judge.
+    if (b.hidden || b.guess == null || b.scaledBy || summary.heights[b.id] || !GUESSED.has(original(b).source)) return [];
+    const near = fromNeighbours(planOf(b), known);
+    if (near == null) return [];
+    // The roof's rise is drawn as it was: walls of two metres at least stay under it.
+    return [{ b, to: Math.max(settle(b.guess, near) + b.roofHeight / 2, b.roofHeight + 2) }];
+  });
+}
+
 export function applyStereo(engine: Engine, summary: StereoSummary) {
   const rows = stereoChanges(engine, summary).filter((row) => row.to >= 2);
   for (const { b, was, to, margin } of rows) {
@@ -281,6 +316,13 @@ export function applyStereo(engine: Engine, summary: StereoSummary) {
     b.confidence = Math.max(0.4, Math.min(0.9, 1 - margin / Math.max(4, to)));
     if (was.levels) b.levels = Math.max(1, Math.round((to - b.roofHeight) / 3.2));
   }
+  for (const { b, to } of stereoFollowers(engine, summary)) {
+    if (!before.has(b)) before.set(b, { height: b.height, top: b.top, source: b.source, confidence: b.confidence, levels: b.levels, range: b.range, shots: b.shots });
+    b.top = b.top - b.height + to;
+    b.height = to;
+    if (b.levels) b.levels = Math.max(1, Math.round((to - b.roofHeight) / 3.2));
+    followed.set(b, to);
+  }
   return rows.length;
 }
 
@@ -290,7 +332,8 @@ export function removeStereo(engine: Engine) {
     const was = before.get(b);
     if (!was) continue;
     before.delete(b);
-    if (b.source !== "ombre e parallasse") continue;
+    // Something else has set the height since: the laser, or a correction of its own.
+    if (b.source !== "ombre e parallasse" && followed.get(b) !== b.height) continue;
     Object.assign(b, was);
     back++;
   }

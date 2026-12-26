@@ -217,7 +217,7 @@ vec3 provColor(float k, float conf, vec3 p) {
 export const PROVENANCE_LEGEND = [
   { id: "mappata", label: "Mappata o misurata", note: "altezza o piani scritti in OSM, oppure laser GEDI", color: "#3987e5", sources: ["OSM height", "OSM piani", "laser GEDI"] },
   { id: "ombre", label: "Letta dalle riprese", note: "ombre, parallasse fra più riprese, oppure corpo dedotto", color: "#d95926", sources: ["ombre e parallasse", "ombre multi-data", "ombra", "ripresa"] },
-  { id: "presunta", label: "Presunta", note: "mediana del quartiere o tipo edilizio, tratteggiata", color: "#199e70", sources: ["quartiere", "tipo edilizio"] },
+  { id: "presunta", label: "Presunta", note: "stima dal quartiere o dal tipo edilizio, tratteggiata", color: "#199e70", sources: ["quartiere", "tipo edilizio"] },
 ];
 
 export function valueNoise(size: number, seed: number) {

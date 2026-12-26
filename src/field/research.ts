@@ -148,8 +148,8 @@ const HEIGHT_ERRORS: Record<string, HeightError> = {
   "ombre multi-data": { typical: 2.9, shared: 0.7, basis: "misurato col laser a Prati" },
   ombra: { typical: 5, shared: 2.6, basis: "misurato col laser a Prati" },
   ripresa: { typical: 5, shared: 2.5, basis: "come l'ombra di una ripresa" },
-  quartiere: { typical: 8.5, shared: 4.2, basis: "misurato col laser a Prati" },
-  "tipo edilizio": { typical: 6, shared: 3, basis: "presunto: troppe poche misure per stimarlo" },
+  quartiere: { typical: 3.4, shared: 2.1, basis: "misurato col LiDAR su 14.123 edifici in 38 centri europei" },
+  "tipo edilizio": { typical: 2.5, shared: 1.5, basis: "misurato col LiDAR su 6.595 edifici in 37 centri europei" },
 };
 
 export function heightErrorsFrom(laser: LaserAssessment | null) {

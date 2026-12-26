@@ -6,6 +6,7 @@ import { fillRing, leafOff, type AnalysisInput, type AnalysisResult, type Footpr
 import { checkTrees, type CanopyCheck, type CanopyMap } from "../vision/canopy.ts";
 import type { WorkerReply } from "../vision/worker.ts";
 import { COVERED, monumentOf, partsCover, stackedAt, WORSHIP_RIDGE, WORSHIP_SLOPE, worshipBody, worshipShadow } from "../core/monuments.ts";
+import { contacts, fromNeighbours, settle, TO_MID_ROOF, type Known } from "../core/neighbours.ts";
 import { aboveLevels, STOREY_MIN, storeyHeight } from "../core/storeys.ts";
 import { nearRectangle, presumedRise, presumePitched, steepShape, type RoofGrid } from "../core/roofs.ts";
 import { straightSkeleton, type Skeleton } from "../core/skeleton.ts";
@@ -52,6 +53,10 @@ export type Building = {
   skeleton?: Skeleton;
   /** The surveyed roof, heights above the ground, when the laser survey has been applied to this building. */
   roofGrid?: RoofGrid;
+  /** The usual guess for a height nobody measured, middle of the roof, before the neighbours have their say (core/neighbours.ts). */
+  guess?: number;
+  /** Share of the outline with another building right beside it. */
+  contact?: number;
   roofHeight: number;
   roofTone: [number, number, number];
   isPart: boolean;
@@ -898,6 +903,17 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
     if (known != null && !item.isPart) measured.push({ ...centroid(item.rings[0]!), h: known });
   }
 
+  // Whole outlines only: a part stands inside its own building, and says nothing of a neighbour.
+  const whole = pending.filter((item) => !item.isPart);
+  const beside = contacts(whole.map((item) => item.rings));
+  const plans = new Map(whole.map((item, i) => [item.id, { ...centroid(item.rings[0]!), area: item.area, contact: beside[i]! }]));
+  const known: Known[] = whole.flatMap((item) => {
+    const read = believed(item);
+    const mapped = item.tagHeight ?? item.levelHeight;
+    const h = mapped != null ? mapped - TO_MID_ROOF : read?.h != null && read.confidence > 0.2 ? read.h : null;
+    return h != null && h > 0 ? [{ ...plans.get(item.id)!, h }] : [];
+  });
+
   const buildings: Building[] = pending.map((item) => {
     const rings = item.rings.map(applyShift);
     const read = believed(item);
@@ -906,6 +922,8 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
     let height: number;
     let source: HeightSource;
     let confidence: number;
+    let guess: number | undefined;
+    let toMidRoof = false;
     if (item.tagHeight != null) {
       height = item.tagHeight;
       source = "OSM height";
@@ -930,8 +948,14 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
         source = "tipo edilizio";
         confidence = 0.2;
       }
+      if (!item.isPart && worship == null) {
+        guess = Math.max(2, height - TO_MID_ROOF);
+        const said = fromNeighbours(plans.get(item.id)!, known);
+        toMidRoof = said != null;
+        if (toMidRoof) height = settle(guess, said);
+      }
       // A guess may not go below what the shadow proves, even when the shadow could not be measured whole.
-      if (read?.atLeast != null && read.atLeast > height) height = read.atLeast;
+      if (!toMidRoof && read?.atLeast != null && read.atLeast > height) height = read.atLeast;
     }
     const outer = rings[0]!;
     let base = Infinity;
@@ -989,6 +1013,11 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
     // The presumed rise comes from the footprint's area, which on an L or around a courtyard says little about how wide
     // the wings are: on the skeleton the slope stays under about 39 degrees, unless the map gives the roof's height.
     if (skeleton && hipLike && !rectangle && !item.roofHeight) roofHeight = Math.min(roofHeight, skeleton.deepest * 0.8);
+    // The neighbours tell the middle of the roof: half its rise goes above it, half below.
+    if (toMidRoof && roofShape && roofShape !== "flat") {
+      height = Math.max(height + roofHeight / 2, roofHeight + 2);
+      item.levels = Math.max(1, Math.round((height - roofHeight) / 3.2));
+    }
     return {
       ...item,
       skeleton: skeleton ?? undefined,
@@ -996,6 +1025,8 @@ export async function loadField(spec: FieldSpec, onStep: (text: string) => void,
       height,
       source,
       confidence,
+      guess,
+      contact: plans.get(item.id)?.contact,
       roofShape: roofShape || "flat",
       roofFrom,
       roofHeight,

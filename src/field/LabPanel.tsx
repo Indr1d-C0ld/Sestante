@@ -306,7 +306,7 @@ const SOURCE_NAMES: Record<string, string> = {
   "ombre multi-data": "Ombre di più riprese",
   ombra: "Ombra di una ripresa",
   ripresa: "Corpo dedotto",
-  quartiere: "Mediana del quartiere",
+  quartiere: "Stima dal quartiere",
   "tipo edilizio": "Tipica del tipo edilizio",
 };
 
@@ -1230,7 +1230,7 @@ const SOURCE_DETAIL: [string, string][] = [
   ["ombre multi-data", "Ombre di più riprese"],
   ["ombra", "Ombra di una ripresa"],
   ["ripresa", "Corpo dedotto da tetto e ombra"],
-  ["quartiere", "Mediana degli edifici vicini"],
+  ["quartiere", "Stima dagli edifici vicini"],
   ["tipo edilizio", "Altezza tipica per il tipo"],
 ];
 

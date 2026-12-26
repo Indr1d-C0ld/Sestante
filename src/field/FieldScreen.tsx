@@ -443,8 +443,8 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
         "ombre e parallasse": `dal confronto di ${b.shots ?? "più"} riprese, in metri con le ombre${b.range ? `, ${b.range[0].toFixed(1)}–${b.range[1].toFixed(1)} m` : ""}`,
         "ombre multi-data": `dalle ombre di ${b.shots ?? "più"} riprese${b.range ? `, ${b.range[0].toFixed(1)}–${b.range[1].toFixed(1)} m` : ""}`,
         ombra: `letta dall'ombra sulla lastra, attendibilità ${(b.confidence * 100).toFixed(0)}%`,
-        quartiere: "mediana degli edifici vicini",
-        "tipo edilizio": "tipica per questo tipo",
+        quartiere: "stimata dagli edifici vicini, secondo la pianta e quanto è addossato",
+        "tipo edilizio": b.contact != null && b.guess != null ? "tipica per questo tipo, corretta con gli edifici vicini se ce ne sono" : "tipica per questo tipo",
         ripresa: "corpo dedotto da tetto e ombra",
         LiDAR: "misurata dal rilievo laser nazionale",
       };
@@ -457,7 +457,7 @@ export function FieldScreen({ expedition: initial, canvas, findings, study, onEx
         ["Sedime", `${b.area.toFixed(0)} m²`],
       ];
       if (b.shadowHeight != null && b.source !== "ombra") rows.push(["Dall'ombra", `${b.shadowHeight.toFixed(1)} m`]);
-      if (b.shadowFloor != null) rows.push(["Ombra fermata di fronte", `almeno ${b.shadowFloor.toFixed(1)} m`]);
+      if (b.shadowFloor != null) rows.push(["Ombra fermata di fronte", `almeno ${b.shadowFloor.toFixed(1)} m${b.guess != null && b.height < b.shadowFloor ? ": non usata, i vicini sbagliano meno" : ""}`]);
       const strata = expRef.current.strata;
       const series = strata?.heights[b.id];
       if (series) rows.push(["Da più riprese", `${series.h.toFixed(1)} m (${series.low.toFixed(1)}–${series.high.toFixed(1)}), ${series.n} misure`]);
