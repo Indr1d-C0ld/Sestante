@@ -1020,7 +1020,7 @@ Ora il programma guarda due cose che la mappa dà sempre: **la pianta** e **quan
 
 La regola lavora due volte: all'apertura del luogo, con le altezze della mappa e delle ombre, e dopo **Usa queste altezze**, quando i vicini sono stati misurati. Nel secondo caso si annulla insieme alle altezze.
 
-Misurato col laser nel programma vero, sugli edifici stimati (media fra i centri dell'errore tipico; le altezze di prima arrivano al colmo, quindi sono contate anche togliendo 1,2 e 2 m):
+Dalla versione 2.10.0. Misurato col laser nel programma vero, sugli edifici stimati (media fra i centri dell'errore tipico; le altezze di prima arrivano al colmo, quindi sono contate anche togliendo 1,2 e 2 m):
 
 | | Centri | Edifici | Prima | Ora | Centri che migliorano | Errori oltre 8 m |
 | --- | --- | --- | --- | --- | --- | --- |
