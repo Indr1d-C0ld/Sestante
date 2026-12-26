@@ -3,7 +3,7 @@ import { gpuVerdict } from "./gpuProbe.ts";
 import { CSM } from "three/addons/csm/CSM.js";
 import { dirVector, moonPosition, sunPosition } from "../core/solar.ts";
 import type { Hypothesis, Pin } from "../core/types.ts";
-import type { Building, FieldData, PlateState } from "../field/load.ts";
+import type { Building, FarField, FieldData, PlateState } from "../field/load.ts";
 import { terrainSampler } from "../field/load.ts";
 import { familyId } from "../core/lidarParts.ts";
 import { Soundscape, type Footing } from "./audio.ts";
@@ -446,6 +446,7 @@ export class Engine {
   private aroundGroup: THREE.Group | null = null;
   private aroundCity: THREE.Group | null = null;
   private farTexture: THREE.Texture | null = null;
+  private hemTexture: THREE.Texture | null = null;
   private aroundTexture: THREE.Texture | null = null;
   private aroundTimer = 0;
 
@@ -466,40 +467,58 @@ export class Engine {
       this.aroundGroup.traverse((child) => (child as THREE.Mesh).geometry?.dispose());
     }
     const group = (this.aroundGroup = new THREE.Group());
-    const { land } = around;
-    this.aroundTexture ??= canvasTexture(land.plate, 8);
-    group.add(buildFarField(land, data.terrain, this.aroundTexture, csm));
     this.world.add(group);
+    const { hem, land } = around;
+    this.hemTexture ??= canvasTexture(hem.plate, 8);
+    this.aroundTexture ??= canvasTexture(land.plate, 8);
+    const asNear = ({ size, span, heights }: FarField) => ({ size, spacing: span / (size - 1), heights, min: 0, max: 0 });
+    group.add(buildFarField(hem, data.terrain, this.hemTexture, csm));
+    U.uFarPlate.value = this.hemTexture;
+    U.uFarHalf.value = hem.span / 2;
     // Switched off, the buildings go and the land stays: the horizon has made room for it.
     const city = (this.aroundCity = new THREE.Group());
     city.visible = this.settings.around;
     group.add(city);
-    // The horizon now meets this ring's rim, and the roofs past the plate read its finer picture.
-    if (data.far && this.farMesh) {
-      this.world.remove(this.farMesh);
-      this.farMesh.geometry.dispose();
-      const { size, span, heights } = land;
-      this.farMesh = buildFarField(data.far, { size, spacing: span / (size - 1), heights, min: 0, max: 0 }, this.farTexture!, csm);
-      this.world.add(this.farMesh);
-    }
-    U.uFarPlate.value = this.aroundTexture;
-    U.uFarHalf.value = land.span / 2;
+    // Each picture takes the card a while to swallow: the wide one a few frames after the sharp one.
+    const widen = () => {
+      if (this.disposed) return;
+      group.add(buildFarField(land, asNear(hem), this.aroundTexture!, csm));
+      U.uWidePlate.value = this.aroundTexture;
+      U.uWideHalf.value = land.span / 2;
+      if (data.far && this.farMesh) {
+        this.world.remove(this.farMesh);
+        this.farMesh.geometry.dispose();
+        this.farMesh = buildFarField(data.far, asNear(land), this.farTexture!, csm);
+        this.farMesh.visible = this.settings.farField;
+        this.world.add(this.farMesh);
+      }
+      this.aroundTimer = window.setTimeout(next, 30);
+    };
     // Slices of the compass, one at a time: what is behind the eye is not drawn, and no frame waits for all of them.
-    const slices: Building[][] = Array.from({ length: SLICES }, () => []);
-    for (const b of around.buildings) slices[Math.floor((Math.atan2(b.rings[0]![1]!, b.rings[0]![0]!) / Math.PI + 1) * (SLICES / 2)) % SLICES]!.push(b);
-    let walls: THREE.Material | THREE.Material[] | null = null;
-    let roofs: THREE.Material | THREE.Material[] | null = null;
+    const close: Building[][] = Array.from({ length: SLICES / 3 }, () => []);
+    const wide: Building[][] = Array.from({ length: SLICES }, () => []);
+    for (const b of around.buildings) {
+      const ring = b.rings[0]!;
+      const slices = ring.every((v) => Math.abs(v) < hem.span / 2 - 1) ? close : wide;
+      slices[Math.floor((Math.atan2(ring[1]!, ring[0]!) / Math.PI + 1) * (slices.length / 2)) % slices.length]!.push(b);
+    }
+    const queue = [...close.map((list) => ({ list, reach: true as const })), ...wide.map((list) => ({ list, reach: "wide" as const }))];
+    const shared = new Map<string, THREE.Material | THREE.Material[]>();
+    const share = (key: string, mesh: THREE.Mesh) => {
+      if (!shared.has(key)) shared.set(key, mesh.material);
+      mesh.material = shared.get(key)!;
+      mesh.castShadow = mesh.receiveShadow = false;
+    };
     const next = () => {
-      const slice = slices.pop();
+      const slice = queue.shift();
       if (!slice || this.disposed) return;
-      const built = buildBuildings(slice, csm, 1e6, true);
-      for (const mesh of built.walls) mesh.material = walls ??= mesh.material;
-      for (const mesh of built.roofs) mesh.material = roofs ??= mesh.material;
-      for (const mesh of [...built.walls, ...built.roofs]) mesh.castShadow = mesh.receiveShadow = false;
+      const built = buildBuildings(slice.list, csm, 1e6, slice.reach);
+      for (const mesh of built.walls) share("walls", mesh);
+      for (const mesh of built.roofs) share(`roofs ${slice.reach}`, mesh);
       city.add(built.group);
       this.aroundTimer = window.setTimeout(next, 30);
     };
-    this.aroundTimer = window.setTimeout(next, 30);
+    this.aroundTimer = window.setTimeout(widen, 150);
   }
 
   private rebuildBuildings() {

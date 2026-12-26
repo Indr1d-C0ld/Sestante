@@ -240,12 +240,12 @@ export class GpuView {
   }
 
   /** plateAlbedo of PLATE_GLSL in TSL: plate, its time-travel twin, shadows lifted from the gain map, drape, and the far mosaic past the edge. For the ground, also what stood behind leaning buildings. */
-  plateAlbedo(p: Any, blur: Any, ground = false) {
+  plateAlbedo(p: Any, blur: Any, ground = false, wide = false) {
     const b = this.bridge;
     const half = b.value("uHalf");
     const uv = vec2(p.x.div(half.x), p.y.negate().div(half.y)).mul(0.5).add(0.5);
     const inside = uv.x.greaterThanEqual(0).and(uv.y.greaterThanEqual(0)).and(uv.x.lessThanEqual(1)).and(uv.y.lessThanEqual(1));
-    const far = b.sample("uFarPlate", vec2(p.x, p.y.negate()).div(b.value("uFarHalf")).mul(0.5).add(0.5)).rgb;
+    const far = b.sample(wide ? "uWidePlate" : "uFarPlate", vec2(p.x, p.y.negate()).div(b.value(wide ? "uWideHalf" : "uFarHalf")).mul(0.5).add(0.5)).rgb;
     let c = b.sample("uPlate", uv, blur).rgb;
     c = mix(c, b.sample("uPlateB", uv, blur).rgb, b.value("uPlateMix"));
     const beside = vec2(uv.x.clamp(0.001, 0.999).mul(0.5), uv.y);
@@ -398,7 +398,7 @@ export class GpuView {
     m.colorNode = Fn(() => {
       const stand = attribute("aGround", "vec3") as Any;
       const above = max(positionWorld.y.sub(stand.x), 0);
-      const { albedo: seen } = this.plateAlbedo(positionWorld.xz.add(b.value("uLeanOff")).add(b.value("uLean").add(stand.yz.mul(b.value("uLeanPart"))).mul(above)), float(0));
+      const { albedo: seen } = this.plateAlbedo(positionWorld.xz.add(b.value("uLeanOff")).add(b.value("uLean").add(stand.yz.mul(b.value("uLeanPart"))).mul(above)), float(0), false, !!source.userData.wide);
       const albedo = select((attribute("aInfo", "vec3") as Any).y.greaterThan(0.5), attribute("aColor", "vec3"), seen) as Any;
       const d = cameraPosition.sub(positionWorld).length();
       const n = b.sample("uNoise", positionWorld.xz.mul(0.47)).a;

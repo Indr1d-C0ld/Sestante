@@ -1,15 +1,19 @@
 import { api, stitchPlate } from "../core/api.ts";
 import { aroundHeights, joinLand, landSampler, saidHeight, type Outline } from "../core/around.ts";
-import { boxAround } from "../core/geo.ts";
+import { bestZoom, boxAround } from "../core/geo.ts";
 import { TO_MID_ROOF, type Known } from "../core/neighbours.ts";
 import { nearRectangle } from "../core/roofs.ts";
 import { landGrid, parseMeters, plateSource, terrainSampler, TYPE_HEIGHTS, type Building, type FarField, type FieldData } from "./load.ts";
 
 /** Side of the square drawn with its buildings, metres. */
 const SPAN = 5000;
+/** How far past the rim the picture stays sharp, metres, and the most pixels a side it may take. */
+const HEM = 350;
+const HEM_PIXELS = 4096;
 const GUESSED = new Set(["quartiere", "tipo edilizio", "ripresa"]);
 
-export type Around = { land: FarField; buildings: Building[] };
+/** `hem`: a sharp strip right past the edge. `land`: the wider square around it. */
+export type Around = { hem: FarField; land: FarField; buildings: Building[] };
 
 type Row = { id: string; tags: Record<string, string>; rings: [number, number][][] };
 
@@ -43,16 +47,26 @@ export async function loadAround(data: FieldData): Promise<Around | null> {
   const rim = ((terrain.size - 1) * terrain.spacing) / 2;
   if (rim * 2 > SPAN - 1000) return null;
   const box = boxAround(projection.lat0, projection.lon0, SPAN, SPAN);
-  const [rows, plate, heights] = await Promise.all([
+  const hemSpan = (rim + HEM) * 2;
+  const hemBox = boxAround(projection.lat0, projection.lon0, hemSpan, hemSpan);
+  const [rows, plate, heights, hemPlate, hemHeights] = await Promise.all([
     api.osmAround<Row[]>(box).catch(() => []),
     stitchPlate(box, plateSource(data.plate.ref), 16),
     landGrid(projection, SPAN, 129, 13),
+    stitchPlate(hemBox, plateSource(data.plate.ref), bestZoom(hemBox, HEM_PIXELS, 18)),
+    landGrid(projection, hemSpan, 129, 15),
   ]);
   const land: FarField = { size: 129, span: SPAN, heights, plate: plate.canvas, attribution: "" };
+  const hem: FarField = { size: 129, span: hemSpan, heights: hemHeights, plate: hemPlate.canvas, attribution: "" };
   const inner = terrainSampler(terrain);
-  joinLand(land, inner, rim, 700);
+  joinLand(hem, inner, rim, 700);
+  const middling = landSampler(hem);
+  joinLand(land, middling, hemSpan / 2, 700);
   const outer = landSampler(land);
-  const ground = (x: number, z: number) => (Math.max(Math.abs(x), Math.abs(z)) < rim ? inner(x, z) : outer(x, z));
+  const ground = (x: number, z: number) => {
+    const out = Math.max(Math.abs(x), Math.abs(z));
+    return (out < rim ? inner : out < hemSpan / 2 ? middling : outer)(x, z);
+  };
 
   const taken = new Set(data.buildings.map((b) => b.id.split(":")[0]!));
   const outlines: (Outline & { id: string; rings: number[][] })[] = [];
@@ -104,5 +118,5 @@ export async function loadAround(data: FieldData): Promise<Around | null> {
       isPart: false, hidden: false, shadowHeight: null,
     });
   }
-  return { land, buildings };
+  return { hem, land, buildings };
 }

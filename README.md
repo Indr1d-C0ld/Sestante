@@ -1051,13 +1051,14 @@ Sull'intero centro il guadagno è piccolo, perché i cortili sono circa un edifi
 
 ![Lucerna dal drone, con la città attorno spenta e accesa](docs/screenshots/citta-attorno.jpg)
 
-Il riquadro non finisce più in una pianura dipinta. Attorno, in un quadrato di 5 km, ci sono una ripresa più nitida di quella dell'orizzonte (livello 16) e gli edifici di OpenStreetMap, con gli stessi muri e tetti di quelli vicini. Arrivano da soli dopo l'apertura, mentre si cammina già, e si spengono in **Impostazioni → Città attorno**. Vale per i riquadri larghi fino a circa 3,8 km.
+Il riquadro non finisce più in una pianura dipinta. Attorno, in un quadrato di 5 km, ci sono una ripresa più nitida di quella dell'orizzonte e gli edifici di OpenStreetMap, con gli stessi muri e tetti di quelli vicini. Arrivano da soli dopo l'apertura, mentre si cammina già, e si spengono in **Impostazioni → Città attorno**. Vale per i riquadri larghi fino a circa 3,8 km.
 
 - **È uno sfondo.** Non entra in misure, collisioni, statistiche, esportazioni e fotografie a tracciamento di raggi, e chi cammina si ferma ancora al bordo. Non getta ombre.
+- **Nitidezza.** Entro 350 m dal bordo la ripresa è quasi quella del riquadro (livello 18, circa 0,4 m per pixel; 17 per i riquadri più grandi), più in là è di livello 16.
 - **Altezze.** Quelle della mappa dove ci sono, altrimenti una via di mezzo fra il tipo di edificio e i vicini noti, come per gli [edifici non misurati](#edifici-non-misurati). Contro il laser, in sei zone per città, l'errore tipico delle stimate è di 1,5 m a Norwich, 2,5 a Lorient, 2,7 a Pau e 3,0 a Lucerna (5.186 edifici).
 - **Semplificazioni.** Tetti a falde solo sulle piante rettangolari. Mancano gli edifici sotto i 30 m², che diventano 55 oltre il chilometro e 80 oltre 1,7 km.
-- **Raccordi.** I modelli del terreno di zone diverse non coincidono: sul bordo quello esterno prende la quota di quello interno, e torna alla sua entro 700 m.
-- **Costo.** A Norwich, la più fitta fra quelle provate (16.348 edifici attorno), circa un decimo dei fotogrammi al secondo, misurato su una macchina occupata da altri lavori: è un ordine di grandezza. La prima volta gli edifici si chiedono a Overpass, poi restano nella cache. Se Overpass non risponde, resta la sola ripresa.
+- **Raccordi.** I modelli del terreno di zone diverse non coincidono: sul bordo quello esterno prende la quota di quello interno, e torna alla sua entro 700 m. Lo stesso fra la fascia nitida e quella larga.
+- **Costo.** A Norwich, la più fitta fra quelle provate (16.348 edifici attorno), circa un decimo dei fotogrammi al secondo, misurato su una macchina occupata da altri lavori: è un ordine di grandezza. Sulla scheda grafica occupa circa 115 MB in più. Provata in Chromium e in Firefox, con WebGPU e WebGL2. La prima volta gli edifici si chiedono a Overpass, poi restano nella cache. Se Overpass non risponde, resta la sola ripresa.
 
 Con questa modifica è stato corretto anche un difetto dell'orizzonte: oltre i 9 km circa la foschia non si applicava, e i rilievi lontani apparivano come strisce scure sospese.
 
@@ -1291,7 +1292,7 @@ Tecnologie: Node con TypeScript nativo e `node:sqlite` sul server; React 19, Map
 - Le facciate sono procedurali, non fotografate. Il satellite vede solo i tetti. La foto proiettata le copre solo vicino al punto di scatto e non calcola chi nasconde cosa: persone e auto finiscono stese a terra, e l'allineamento va ritoccato a mano.
 - Chiese e torri senza dati nella mappa e senza rilievo laser hanno un corpo presunto dalla pianta e nessun campanile, anche dove c'è.
 - Automobili e persone restano dipinte nella lastra.
-- Oltre il riquadro c'è solo uno sfondo: ripresa meno nitida, edifici con altezze in gran parte stimate e tetti semplificati, nessun albero (vedi [La città attorno](#la-città-attorno)). Oltre 2,5 km dal centro non ci sono edifici.
+- Oltre il riquadro c'è solo uno sfondo: ripresa via via meno nitida, edifici con altezze in gran parte stimate e tetti semplificati, nessun albero (vedi [La città attorno](#la-città-attorno)). Oltre 2,5 km dal centro non ci sono edifici.
 - Dove SRTM ha già registrato una struttura massiccia, come le piramidi di Giza, il rilievo e l'edificio mappato si sovrappongono.
 - Le altezze lette dalle ombre risentono dell'inclinazione del satellite e di ciò su cui cade l'ombra: sono stime, e la scheda ne riporta l'attendibilità. Misurano il livello della gronda, non il colmo. Dove asfalto al sole e in ombra non si distinguono, come nel riquadro di Parigi, lo scarto tipico supera i 7 m: la lastra viene segnalata e quelle letture non decidono l'altezza dell'edificio.
 - Lo spostamento della mappa rispetto al rilievo si corregge solo se è comune a tutto il riquadro: una sagoma sbagliata per conto suo resta letta dove sta. Gli edifici larghi due o tre metri possono prendere l'altezza del muro accanto.

@@ -32,6 +32,9 @@ export const U = {
   uCam: { value: new THREE.Vector3() },
   uFarPlate: { value: null as THREE.Texture | null },
   uFarHalf: { value: 12000 },
+  /** The wider and coarser picture, for the roofs that uFarPlate does not reach. */
+  uWidePlate: { value: null as THREE.Texture | null },
+  uWideHalf: { value: 12000 },
   uDrape: { value: null as THREE.Texture | null },
   uDrapeMix: { value: 0 },
   /** Streets drawn from the map around the observer: mask, centre and side of the square (0 none), strength. */

@@ -4,7 +4,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Building } from "../field/load.ts";
 import { familyId } from "../core/lidarParts.ts";
 import { pieceSeeing, type Piece } from "../core/parts.ts";
-import { PLATE_GLSL, PROJECT_GLSL, PROV_GLSL, shade } from "./shading.ts";
+import { PLATE_GLSL, PROJECT_GLSL, PROV_GLSL, shade, U } from "./shading.ts";
 import { distanceToRings, nearRectangle, STEEP_REACH, steepShape, surveyedRoof } from "../core/roofs.ts";
 import { cutFace, type Skeleton } from "../core/skeleton.ts";
 import { belfry, materialColour, monumentOf, roofMaterialColour, wallMaterial } from "../core/monuments.ts";
@@ -627,8 +627,8 @@ export function leanRoofs(group: THREE.Object3D, pieces: Piece[]) {
 
 export type BuildingGroup = { group: THREE.Group; walls: THREE.Mesh[]; roofs: THREE.Mesh[] };
 
-/** `distant` leaves out the parapets, which nobody sees from the next district. */
-export function buildBuildings(buildings: Building[], csm: CSM | null, cell = 260, distant = false): BuildingGroup {
+/** `distant` leaves out the parapets, which nobody sees from the next district; "wide" also colours the roofs from the wider picture. */
+export function buildBuildings(buildings: Building[], csm: CSM | null, cell = 260, distant: boolean | "wide" = false): BuildingGroup {
   const buckets = new Map<string, { walls: Sink; roofs: Sink }>();
   const bucketOf = (x: number, z: number) => {
     const key = `${Math.floor(x / cell)}:${Math.floor(z / cell)}`;
@@ -734,9 +734,12 @@ export function buildBuildings(buildings: Building[], csm: CSM | null, cell = 26
       fragmentPars: `${PLATE_GLSL}\n${PROJECT_GLSL}\n${PROV_GLSL}\nvarying vec2 vProv;\nvarying vec3 vGround;\nvarying vec4 vPaint;\nuniform vec2 uLean, uLeanOff;\nuniform float uLeanPart;`,
       map: ROOF_MAP,
       afterNormal: LAYERS_NORMAL,
+      uniforms: distant === "wide" ? { uFarPlate: U.uWidePlate, uFarHalf: U.uWideHalf } : undefined,
     },
     csm,
   );
+  // The WebGPU engine writes its own material and picks the picture by this.
+  roofMaterial.userData.wide = distant === "wide";
 
   const group = new THREE.Group();
   const walls: THREE.Mesh[] = [];
