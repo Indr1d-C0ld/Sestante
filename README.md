@@ -1032,7 +1032,7 @@ Dalla versione 2.10.0. Misurato col laser nel programma vero, sugli edifici stim
 - **Il minimo dato dalle ombre fermate non conta più, dove ci sono vicini noti.** Nei 1.314 edifici in cui decideva, l'errore era di 3,5 m e senza è di 2,7. La scheda lo mostra ancora.
 - **Restano stime.** Brest e Grenoble, che con la 2.10.0 sbagliavano di 5,5 e 9,2 m perché i corpi di cortile sono addossati ai palazzi, scendono a 4,4 e 3,8 con la regola dei cortili, qui sotto. Edifici di culto e parti di edificio seguono le loro regole.
 
-**I cortili.** Dopo la 2.10.0 si guardano anche le strade. Un edificio stimato sta in un cortile se nessun punto del suo contorno, guardando dritto in fuori fino a 15 m, incontra una via pubblica prima di un altro edificio, e se almeno il 40% del contorno è chiuso da edifici. Sentieri, scale e vialetti contano come vie solo se hanno un nome. A questi edifici si dà il 60% dell'altezza stimata, sia all'apertura sia dopo **Usa queste altezze**. La scheda dell'edificio lo dice.
+**I cortili.** Dalla versione 2.10.1 si guardano anche le strade. Un edificio stimato sta in un cortile se nessun punto del suo contorno, guardando dritto in fuori fino a 15 m, incontra una via pubblica prima di un altro edificio, e se almeno il 40% del contorno è chiuso da edifici. Sentieri, scale e vialetti contano come vie solo se hanno un nome. A questi edifici si dà il 60% dell'altezza stimata, sia all'apertura sia dopo **Usa queste altezze**. La scheda dell'edificio lo dice.
 
 La regola è stata scelta su 39 centri già noti e poi giudicata su **24 centri nuovi**, con sei condizioni scritte prima di scaricarli. **Ne rispetta cinque su sei, ed è stata adottata lo stesso:**
 
