@@ -960,7 +960,17 @@ Gli altri otto centri (Aix-en-Provence, Amiens, Le Mans, Limoges, Metz, Orléans
 
 Nelle venti città già misurate e accettate prima e dopo la media resta quasi uguale, da 1,76 a 1,73 m: migliorano di più Nizza (da 1,33 a 1,00) e Bristol (da 2,93 a 2,72), peggiorano di 6 o 7 cm Tolosa, Nantes e Tolone. Il calcolo dura circa un quinto in più.
 
-**Perché Perpignan sbaglia.** Le proporzioni fra gli edifici sono buone: con la scala giusta l'errore sarebbe di 0,9 m. Sono le ombre a dare una misura troppo alta: un edificio mediano di 19,4 m, contro i 15,3 dei piani e i 14,7 del laser. La spiegazione più probabile sono gli alberi e i corpi che la mappa non ha, alti più di 2,5 m sul 44% del suolo libero: la loro ombra viene presa per quella degli edifici. Togliendo quel suolo col laser la lettura torna giusta, ma il laser di solito non c'è. In venticinque città lo stesso accorgimento aiuta solo con le altezze già vere, non con quelle trovate dal programma, quindi per ora non c'è un rimedio.
+**Perché Perpignan sbaglia.** Le proporzioni fra gli edifici sono buone: con la scala giusta l'errore sarebbe di 0,9 m. Sono le ombre a dare una misura troppo alta: un edificio mediano di 19,4 m, contro i 15,3 dei piani e i 14,7 del laser. **Il perché non si sa ancora.** Qui c'era scritto che probabilmente erano gli alberi, presi per edifici: la prova l'ha smentito. Lasciando fuori il suolo vicino a ciò che sporge dal terreno e non è sulla mappa, riconosciuto col laser, la misura data dalle ombre cambia così:
+
+| Suolo lasciato fuori a Perpignan | Edificio mediano secondo le ombre |
+| --- | --- |
+| Niente | 19,4 m |
+| Vicino agli alberi | 20,2 m |
+| Vicino agli altri corpi | 18,7 m |
+| Vicino a tutti e due | 18,1 m |
+| *Misura del laser* | *14,7 m* |
+
+Senza gli alberi va peggio, e anche togliendo tutto resta un quarto di troppo. Nemmeno la carta delle chiome, che non richiede un laser, serve: l'errore scende da 2,6 a 2,4 m, ma scende altrettanto se la si sposta apposta di 150 m.
 
 **Foto doppie e date sbagliate.** L'archivio pubblica a volte la stessa fotografia con due date. Ad Anversa quella del 28 giugno 2018 è la stessa del 15 settembre 2016, a Nizza quella del 10 agosto 2018 è la stessa del 27 agosto 2015. Le ombre dicono quale data è vera: ad Anversa, col sole di fine giugno, gli edifici dovrebbero essere alti 1,8 volte tanto. La scheda lo segnala.
 
